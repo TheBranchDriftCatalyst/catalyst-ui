@@ -52,3 +52,9 @@ issue-export.jsonl
 .beads.backup-pre-recovery/
 .beads.legacy-sqlite-archived-*/
 .beads-archive/
+
+# Generated design-token scan dump (38MB, embeds absolute local paths)
+public/design-tokens.source.json
+
+# Stray screenshots dropped at the repo root
+/*.png
