@@ -110,12 +110,6 @@
   label: R B M K Reactor
   order: 100
   section: projects.misc
-- compKey: PaperTradarrTab
-  name: PaperTradarr
-  value: papertradarr
-  label: Paper Tradarr
-  order: 101
-  section: projects.misc
 - compKey: ChangelogTab
   name: Changelog
   value: changelog
