@@ -21,8 +21,22 @@ describe("logger utility", () => {
   });
 
   afterEach(() => {
-    // Restore all spies
-    vi.restoreAllMocks();
+    // Restore each spy EXPLICITLY.
+    //
+    // `vi.restoreAllMocks()` was not restoring console here, so the next
+    // `vi.spyOn(console, "error")` returned the SAME mock with its call
+    // history intact — the counts accumulated 1, 2, 3 across tests and every
+    // `toHaveBeenCalledTimes(1)` after the first failed. Verified with a
+    // scratch probe before changing anything: the spy is genuinely shared,
+    // the logger emits exactly one console call per log.
+    //
+    // Restoring the individual spies is deterministic and local; flipping
+    // `restoreMocks: true` globally in vitest.config.ts would fix this file
+    // and silently change mock lifetimes for the other 36 test files.
+    consoleDebugSpy.mockRestore();
+    consoleInfoSpy.mockRestore();
+    consoleWarnSpy.mockRestore();
+    consoleErrorSpy.mockRestore();
   });
 
   describe("Logger basic functionality", () => {
