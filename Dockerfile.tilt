@@ -1,0 +1,41 @@
+# Dev-only image for the Tilt loop. NOT used by CI or ArgoCD — that is Dockerfile.
+#
+# The production Dockerfile builds the bundle inside a node:24-alpine stage and
+# discards it into nginx:alpine. That is right for a reproducible release and
+# wrong for an inner dev loop: every edit pays for a container-side yarn build,
+# and the final image has neither /app nor yarn, so there is nothing a
+# live_update could usefully sync into.
+#
+# Here the bundle is built on the host by the `app-bundle` local_resource and
+# copied in. Tilt then live_updates by syncing dist/app straight into nginx's
+# docroot, so an edit reaches the pod in about a second with no image rebuild.
+FROM nginx:alpine
+
+COPY docker/nginx.tilt.conf /etc/nginx/conf.d/default.conf
+
+# Built on the host by `yarn build:app` (see the app-bundle resource in Tiltfile)
+COPY dist/app /usr/share/nginx/html
+
+# The host build emits config.js and health.json at mode 600 while everything
+# else is 644, and COPY preserves that. nginx's WORKER processes run as uid 101
+# (the `user nginx` directive in the base image's nginx.conf) regardless of the
+# master running as root, so those two files come through unreadable and nginx
+# answers 403 — not 404. That reads like a routing bug and is really a mode bug,
+# and it is maximally annoying because of which two files they are: health.json
+# is what both the liveness and readiness probes GET, so the kubelet kills the
+# container on a permissions error; and config.js carries the runtime config the
+# app needs in the browser.
+RUN chmod -R a+rX /usr/share/nginx/html
+
+COPY docker/docker-entrypoint.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
+
+EXPOSE 80
+
+ENV BASE_URL=/
+ENV API_URL=
+ENV ENVIRONMENT=development
+ENV DEV_UTILS_ENABLED=true
+
+ENTRYPOINT ["/docker-entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]

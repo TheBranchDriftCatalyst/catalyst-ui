@@ -82,12 +82,9 @@ export function NodeInlineConfig({
       .map(([name, field]) => ({ name, field }));
   }, [schema]);
 
-  if (fields.length === 0) {
-    return (
-      <div className={cn("text-[10px] text-muted-foreground", className)}>no tunable fields</div>
-    );
-  }
-
+  // Resolved above the `fields.length === 0` early return below so the store
+  // subscription keeps the same hook order on both renders
+  // (react-hooks/rules-of-hooks).
   // The textarea (system_prompt) row's label depends on whether the
   // node is bound to a saved preset via the hidden `system_prompt_ref`
   // companion field. Resolve the preset name here so FieldRow gets a
@@ -97,6 +94,12 @@ export function NodeInlineConfig({
   const boundPresetName = usePromptStore(s =>
     systemPromptRef ? (s.presets.find(p => p.id === systemPromptRef)?.name ?? null) : null
   );
+
+  if (fields.length === 0) {
+    return (
+      <div className={cn("text-[10px] text-muted-foreground", className)}>no tunable fields</div>
+    );
+  }
 
   return (
     <div className={cn("flex flex-col gap-1", className)}>

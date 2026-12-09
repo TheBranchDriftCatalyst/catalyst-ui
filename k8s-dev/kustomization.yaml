@@ -1,0 +1,23 @@
+---
+# Dev overlay for the local k3d cluster, consumed by Tiltfile.
+# Lives outside k8s/ on purpose: kustomize refuses an overlay nested inside the
+# base it references ("cycle detected"), so k8s/dev/ is not an option.
+# The production base in ../k8s is left exactly as ArgoCD expects it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: catalyst
+
+resources:
+  - ../k8s
+
+patches:
+  - path: deployment-dev-patch.yaml
+    target:
+      kind: Deployment
+      name: catalyst-ui
+
+images:
+  - name: ghcr.io/thebranchdriftcatalyst/catalyst-ui
+    newName: catalyst-ui-dev
+    newTag: tilt

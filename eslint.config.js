@@ -47,10 +47,7 @@ export default [
     },
     rules: {
       ...tsPlugin.configs.recommended.rules,
-      // TEMPORARILY warn: 6 pre-existing conditional-hook violations tracked in beads
-      // (CatalystHeader, CodeFlipCard, ForceGraph FilterPanel). Restore to "error"
-      // once that bead is closed.
-      "react-hooks/rules-of-hooks": "warn",
+      "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
       // Legacy codebase baseline: surface without blocking. The lint script's
       // --max-warnings ratchet fails the build if NEW warnings are introduced.

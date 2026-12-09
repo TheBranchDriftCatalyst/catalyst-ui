@@ -147,7 +147,7 @@
     "build:ci": "./scripts/build-ci.sh",
     "preview:app": "vite preview --config vite.app.config.ts",
     "build:storybook": "storybook build -o dist/storybook",
-    "lint": "eslint . --max-warnings 355",
+    "lint": "eslint . --max-warnings 336",
     "format": "prettier --write \"**/*.{js,jsx,ts,tsx,css,md,json}\"",
     "release:first": "standard-version --first-release",
     "release:patch": "standard-version --release-as patch",

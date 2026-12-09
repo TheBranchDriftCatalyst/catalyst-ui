@@ -1,0 +1,38 @@
+---
+# Dev-only departures from the production deployment.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalyst-ui
+spec:
+  # One replica locally. Two exists for rolling-update headroom in the cluster;
+  # on a laptop it only doubles the pods a live_update has to sync into.
+  replicas: 1
+  template:
+    spec:
+      containers:
+        - name: catalyst-ui
+          # The base pins `runAsUser: 101` with `capabilities: drop: [ALL]`.
+          # That combination cannot run this image, and it fails twice over:
+          #
+          #   1. nginx binds :80, and a port below 1024 needs NET_BIND_SERVICE.
+          #   2. nginx's master process chowns /var/cache/nginx/* to the `user
+          #      nginx` from nginx.conf on startup, which needs CHOWN. Dropping
+          #      ALL breaks this even as uid 0 — the observed failure was
+          #      `chown("/var/cache/nginx/client_temp", 101) failed
+          #      (1: Operation not permitted)` in a CrashLoopBackOff, which
+          #      reads like a permissions bug and is really a missing capability.
+          #
+          # So the dev overlay runs as root with default capabilities. Fine in a
+          # local k3d sandbox, and deliberately NOT propagated to the base — if
+          # the hardened base is ever meant to actually run, the real fix is
+          # nginx-unprivileged on :8080, which is a manifest change, not a Tilt
+          # concern.
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: []
+          # Host-built bundle, baked into the image by Tilt; never pull.
+          imagePullPolicy: IfNotPresent

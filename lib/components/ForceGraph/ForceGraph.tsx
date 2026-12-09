@@ -42,15 +42,6 @@ const ForceGraphInner: React.FC<{
   // If no filtered data yet, show loading or use original data
   const displayData = filteredData || data;
 
-  if (!displayData) {
-    return (
-      <div className="w-full h-screen relative bg-background overflow-hidden flex items-center justify-center">
-        <GraphHeader activeTab={activeTab} onTabChange={setActiveTab} />
-        <div className="text-foreground text-lg mt-16">Loading graph data...</div>
-      </div>
-    );
-  }
-
   // Legacy setters for Legend component compatibility - memoized to prevent re-renders
   const setVisibleNodes = useCallback(
     (setter: React.SetStateAction<Record<string, boolean>>) => {
@@ -136,6 +127,18 @@ const ForceGraphInner: React.FC<{
     }),
     [dimensions.width, dimensions.height, activeTab]
   );
+
+  // Loading state. This early return has to sit below every hook above so the
+  // hook order stays identical on the loading and loaded renders
+  // (react-hooks/rules-of-hooks).
+  if (!displayData) {
+    return (
+      <div className="w-full h-screen relative bg-background overflow-hidden flex items-center justify-center">
+        <GraphHeader activeTab={activeTab} onTabChange={setActiveTab} />
+        <div className="text-foreground text-lg mt-16">Loading graph data...</div>
+      </div>
+    );
+  }
 
   const nodeSummary = `Graph contains ${displayData.nodes?.length || 0} nodes and ${displayData.links?.length || 0} connections`;
   const interactionHint =

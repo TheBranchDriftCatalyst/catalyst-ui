@@ -10,6 +10,11 @@ test
 
 # Production
 dist
+# ...except the built app bundle. Dockerfile.tilt copies dist/app straight
+# in rather than rebuilding it container-side, so it must stay in context.
+# Harmless for the production Dockerfile: its builder stage overwrites
+# dist/app with its own `yarn build:app` output.
+!dist/app
 # build - needed for vite plugins
 gh-pages
 html
