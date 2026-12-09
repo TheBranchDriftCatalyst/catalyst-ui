@@ -1,7 +1,6 @@
 import { cn } from "@/catalyst-ui/utils";
 import { Sheet, SheetContent } from "@/catalyst-ui/ui/sheet";
 import { ScrollArea } from "@/catalyst-ui/ui/scroll-area";
-import { Button } from "@/catalyst-ui/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/catalyst-ui/ui/collapsible";
 import { useEffect, useState } from "react";
 import { ChevronRight, ChevronLeft, ChevronDown } from "lucide-react";

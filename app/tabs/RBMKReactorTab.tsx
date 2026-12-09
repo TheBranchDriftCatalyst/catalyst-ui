@@ -10,7 +10,7 @@
  * Based on RBMK-1000 reactor specifications (Chernobyl Unit 4 type).
  */
 
-import React, { useState, useCallback, useMemo, useRef, useEffect } from "react";
+import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { RBMKReactor } from "@/catalyst-ui/components/RBMKReactor";
 import {
   SimulationState,

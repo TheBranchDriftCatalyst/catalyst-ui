@@ -5,7 +5,6 @@
  * for testing and demonstration purposes.
  */
 
-import React from "react";
 import { ModelShowcase } from "@/catalyst-ui/components/ThreeJS";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/catalyst-ui/ui/card";
 

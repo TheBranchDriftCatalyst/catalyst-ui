@@ -223,8 +223,11 @@ export function ChangelogTab() {
                         />
                       ),
                       // Style code blocks
-                      code: ({ node, inline, ...props }) =>
-                        inline ? (
+                      // react-markdown v9 removed the `inline` prop. A fenced block is
+                      // now identified by its `language-*` class, so that is what
+                      // distinguishes the two renderings.
+                      code: ({ node, className, ...props }) =>
+                        !/\blanguage-/.test(className ?? "") ? (
                           <code
                             {...props}
                             className="bg-muted px-1.5 py-0.5 rounded font-mono text-sm"

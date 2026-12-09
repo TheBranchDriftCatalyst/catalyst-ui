@@ -5,7 +5,6 @@
  * and orbit controls.
  */
 
-import React from "react";
 import { useGLTF, OrbitControls } from "@react-three/drei";
 
 export interface PlanetModelProps {

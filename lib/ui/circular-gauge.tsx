@@ -7,7 +7,6 @@
  *
  * @module circular-gauge
  */
-import * as React from "react";
 import { cn } from "@/catalyst-ui/utils";
 
 export interface CircularGaugeProps {

@@ -5,7 +5,6 @@
  * perfect for displaying technology icons or logos.
  */
 
-import React from "react";
 import { Decal, Float, useTexture } from "@react-three/drei";
 
 export interface FloatingBallProps {

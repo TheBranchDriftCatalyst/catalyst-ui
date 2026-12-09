@@ -5,7 +5,7 @@
  * styled with synthwave pink/magenta color.
  */
 
-import React, { useRef } from "react";
+import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Points, PointMaterial } from "@react-three/drei";
 import * as random from "maath/random";

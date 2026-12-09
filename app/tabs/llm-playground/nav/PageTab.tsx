@@ -4,7 +4,7 @@
  * streaming) and Compare (any compare run is streaming) tabs so the
  * operator can see live work without having to switch to that tab.
  */
-import type { ElementType } from "react";
+import type { ElementType, SVGProps } from "react";
 
 export interface PageTabProps {
   active: boolean;
@@ -14,7 +14,11 @@ export interface PageTabProps {
   streaming?: boolean;
 }
 
-export function PageTab({ active, onClick, icon: Icon, label, streaming }: PageTabProps) {
+export function PageTab({ active, onClick, icon, label, streaming }: PageTabProps) {
+  // A bare ElementType resolves its props to `never`, so the icon cannot
+  // take className. Narrowed HERE rather than on the prop: widening the
+  // public type just moved the same error onto every caller.
+  const Icon = icon as ElementType<SVGProps<SVGSVGElement>>;
   return (
     <button
       type="button"

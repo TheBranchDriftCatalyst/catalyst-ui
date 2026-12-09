@@ -27,7 +27,7 @@ import { useToast } from "@/catalyst-ui/ui/use-toast";
  */
 export function SettingsDropdown() {
   const { theme, setTheme, variant, setVariant, effects, updateEffect, allThemes } = useTheme();
-  const { dumpLocalizationFile, clearChanges, undo, redo, canUndo, canRedo, getChanges } =
+  const { dumpLocalizationFile, clearChanges, undo, redo, canUndo, canRedo } =
     useLocalizationContext();
   const { toast } = useToast();
 

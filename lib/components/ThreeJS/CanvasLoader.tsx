@@ -5,7 +5,6 @@
  * while 3D models and assets are being loaded.
  */
 
-import React from "react";
 import { Html, useProgress } from "@react-three/drei";
 
 export interface CanvasLoaderProps {

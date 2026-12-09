@@ -5,7 +5,7 @@
  * updates feed showcasing recent activities.
  */
 
-import React, { Suspense, lazy } from "react";
+import { Suspense, lazy } from "react";
 import { motion } from "framer-motion";
 import {
   textVariant,

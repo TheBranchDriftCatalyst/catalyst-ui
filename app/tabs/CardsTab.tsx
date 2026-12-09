@@ -1,12 +1,4 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/catalyst-ui/ui/card";
-import { Button } from "@/catalyst-ui/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/catalyst-ui/ui/card";
 import { CodeFlipCard } from "@/catalyst-ui/components/CodeFlipCard";
 import { CreateAccountCard } from "@/catalyst-ui/cards/CreateAccountCard/CreateAccountCard";
 import MultiChoiceQuestionCard from "@/catalyst-ui/cards/MultiChoiceQuestion/MultiChoiceQuestion";
@@ -140,8 +132,8 @@ export function CardsTab() {
                 <CreateAccountCard
                   enableTilt={false}
                   oidcProviders={[
-                    { name: "GitHub", onClick: () => alert("GitHub login") },
-                    { name: "Google", onClick: () => alert("Google login") },
+                    { name: "github", onClick: () => alert("GitHub login") },
+                    { name: "google", onClick: () => alert("Google login") },
                   ]}
                   onLogin={values => console.log("Login:", values)}
                   onCreateAccount={() => alert("Create account")}

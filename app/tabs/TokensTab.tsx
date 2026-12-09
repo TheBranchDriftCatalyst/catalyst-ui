@@ -1,6 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/catalyst-ui/ui/card";
 import { CodeBlock } from "@/catalyst-ui/components/CodeBlock";
-import { DesignTokenDocBlock } from "storybook-design-token";
 import { ScrollSnapItem } from "@/catalyst-ui/effects";
 
 export function TokensTab() {

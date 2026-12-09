@@ -98,7 +98,6 @@ interface LocalizationContextValue {
 const LocalizationContext = createContext<LocalizationContextValue | null>(null);
 
 const STORAGE_KEY = "catalyst-ui-translation-changes";
-const SYNC_INTERVAL_MS = 5000; // Sync every 5 seconds if there are unsaved changes
 
 /**
  * LocalizationProvider manages translation editing in dev mode
@@ -211,7 +210,7 @@ export function LocalizationProvider({ children }: { children: React.ReactNode }
   // Backend sync state
   const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "synced" | "error">("idle");
   const [syncError, setSyncError] = useState<string | null>(null);
-  const [lastSyncedAt, setLastSyncedAt] = useState<number>(0);
+  const [, setLastSyncedAt] = useState<number>(0);
 
   // Persist changes to localStorage
   useEffect(() => {
