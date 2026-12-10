@@ -153,7 +153,7 @@
     "update:badges": "./scripts/update-badges.sh",
     "text-extract": "tsx scripts/codemods/text-extract.ts",
     "prebuild": "cp CHANGELOG.md public/CHANGELOG.md",
-    "build": "tsc --p ./tsconfig-build.json && vite build && mkdir -p dist/themes dist/contexts/Theme && cp -r lib/themes/ dist/themes/ && cp -r lib/contexts/Theme/styles/ dist/contexts/Theme/styles/ && cp lib/setup.css dist/setup.css && cp lib/components/SystemGraph/SystemGraph.css dist/lib/components/SystemGraph/SystemGraph.css",
+    "build": "tsc --p ./tsconfig-build.json && vite build && mkdir -p dist/themes dist/contexts/Theme/styles && cp -R lib/themes/. dist/themes/ && cp -R lib/contexts/Theme/styles/. dist/contexts/Theme/styles/ && cp lib/setup.css dist/setup.css && cp lib/components/SystemGraph/SystemGraph.css dist/lib/components/SystemGraph/SystemGraph.css",
     "pack:graph-preview": "node scripts/pack-graph-preview.mjs",
     "prebuild:app": "cp CHANGELOG.md public/CHANGELOG.md",
     "build:app": "vite build --config vite.app.config.ts",

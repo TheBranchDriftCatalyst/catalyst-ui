@@ -37,7 +37,7 @@
  * index.css, remove it — this file provides the canonical mapping.
  */
 
-@import "@thebranchdriftcatalyst/catalyst-ui/themes/effects";
+@import "./themes/effects.css";
 
 /*
  * 2.5.1 fix: was `../node_modules/@thebranchdriftcatalyst/catalyst-ui/dist`,
