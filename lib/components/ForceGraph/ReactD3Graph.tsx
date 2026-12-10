@@ -292,7 +292,7 @@ const ReactD3Graph: React.FC<ReactD3GraphProps> = ({
     zoom.transform(svg.transition().duration(0) as any, d3.zoomIdentity);
 
     return () => {
-      svg.on(".zoom", null);
+      svg.interrupt().on(".zoom", null);
     };
   }, [dimensions.width, dimensions.height]);
 
@@ -382,10 +382,10 @@ const ReactD3Graph: React.FC<ReactD3GraphProps> = ({
                 totalEdgesBetweenNodes={edgesBetweenNodes.length}
                 isDimmed={Boolean(
                   hoveredNode &&
-                    hoveredNode !== edge.source.id &&
-                    hoveredNode !== edge.target.id &&
-                    selectedNode !== edge.source.id &&
-                    selectedNode !== edge.target.id
+                  hoveredNode !== edge.source.id &&
+                  hoveredNode !== edge.target.id &&
+                  selectedNode !== edge.source.id &&
+                  selectedNode !== edge.target.id
                 )}
               />
             );

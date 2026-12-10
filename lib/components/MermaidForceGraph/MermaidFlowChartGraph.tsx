@@ -3,12 +3,11 @@
  * Converts Mermaid flowchart syntax to interactive ForceGraph
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ForceGraph } from "../ForceGraph";
 import type { ForceGraphProps } from "../ForceGraph/types";
-import { MermaidFlowChartGraphConfigurator, ConfiguratorOptions } from "../../utils/mermaid";
+import { MermaidFlowChartGraphConfigurator, type ConfiguratorOptions } from "../../utils/mermaid";
 import type { GraphConfig } from "../ForceGraph/config/types";
-import type { GraphData } from "../ForceGraph/types";
 
 /**
  * Props for the MermaidFlowChartGraph component
@@ -26,22 +25,21 @@ export interface MermaidFlowChartGraphProps {
 
   /** Pass-through props to ForceGraph */
   forceGraphProps?: Partial<Omit<ForceGraphProps, "data" | "config">>;
+
+  /** Render the imported graph with a different renderer. */
+  renderGraph?: (props: MermaidGraphRenderProps) => React.ReactNode;
 }
 
-/**
- * Internal state for managing Mermaid graph parsing and rendering
- * @interface MermaidGraphState
- */
-interface MermaidGraphState {
-  /** Parsed graph configuration */
-  config: GraphConfig<string, string> | null;
-  /** Parsed graph data (nodes and edges) */
-  data: GraphData | null;
-  /** Loading state while fetching or parsing */
-  loading: boolean;
-  /** Error message if parsing or fetching failed */
-  error: string | null;
+export interface MermaidGraphRenderProps extends ForceGraphProps {
+  config: GraphConfig<string, string>;
 }
+
+type MermaidFile = {
+  filename: string;
+  result: { text: string } | { error: string };
+};
+
+const defaultOptions: ConfiguratorOptions = {};
 
 /**
  * MermaidFlowChartGraph
@@ -73,82 +71,57 @@ interface MermaidGraphState {
 export const MermaidFlowChartGraph: React.FC<MermaidFlowChartGraphProps> = ({
   filename,
   mermaidText: rawMermaidText,
-  configuratorOptions = {},
-  forceGraphProps = {},
+  configuratorOptions = defaultOptions,
+  forceGraphProps,
+  renderGraph,
 }) => {
-  const [state, setState] = useState<MermaidGraphState>({
-    config: null,
-    data: null,
-    loading: true,
-    error: null,
-  });
+  const [file, setFile] = useState<MermaidFile>();
 
-  const [mermaidText, setMermaidText] = useState<string | null>(rawMermaidText || null);
-
-  // Fetch mermaid file if filename provided
   useEffect(() => {
-    if (!filename) {
-      setMermaidText(rawMermaidText || null);
-      return;
-    }
+    setFile(undefined);
+    if (!filename) return;
 
-    const fetchMermaid = async () => {
-      setState(prev => ({ ...prev, loading: true, error: null }));
-
+    const controller = new AbortController();
+    const loadFile = async () => {
       try {
-        const response = await fetch(filename);
-
+        const response = await fetch(filename, { signal: controller.signal });
         if (!response.ok) {
           throw new Error(`Failed to fetch ${filename}: ${response.statusText}`);
         }
-
         const text = await response.text();
-        setMermaidText(text);
-      } catch (err) {
-        const errorMsg = err instanceof Error ? err.message : "Unknown error";
-        setState(prev => ({
-          ...prev,
-          loading: false,
-          error: errorMsg,
-        }));
+        if (!controller.signal.aborted) setFile({ filename, result: { text } });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setFile({
+            filename,
+            result: { error: error instanceof Error ? error.message : "Unknown error" },
+          });
+        }
       }
     };
 
-    fetchMermaid();
-  }, [filename, rawMermaidText]);
+    void loadFile();
+    return () => controller.abort();
+  }, [filename]);
 
-  // Parse and configure when mermaidText changes
-  useEffect(() => {
-    if (!mermaidText) {
-      setState(prev => ({ ...prev, loading: false }));
-      return;
-    }
+  const result = file?.filename === filename ? file?.result : undefined;
+  const mermaidText = filename
+    ? result && "text" in result
+      ? result.text
+      : undefined
+    : rawMermaidText;
+  const graph = useMemo(() => {
+    if (!mermaidText) return undefined;
 
     try {
       const configurator = new MermaidFlowChartGraphConfigurator(mermaidText, configuratorOptions);
-
-      const config = configurator.generateConfig();
-      const data = configurator.generateData();
-
-      setState({
-        config,
-        data,
-        loading: false,
-        error: null,
-      });
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : "Failed to parse Mermaid diagram";
-      setState({
-        config: null,
-        data: null,
-        loading: false,
-        error: errorMsg,
-      });
+      return { config: configurator.generateConfig(), data: configurator.generateData() };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "Failed to parse Mermaid diagram" };
     }
   }, [mermaidText, configuratorOptions]);
 
-  // Loading state
-  if (state.loading) {
+  if (filename && !result) {
     return (
       <div
         className="flex items-center justify-center h-full min-h-[400px]"
@@ -160,8 +133,8 @@ export const MermaidFlowChartGraph: React.FC<MermaidFlowChartGraphProps> = ({
     );
   }
 
-  // Error state
-  if (state.error) {
+  const error = result && "error" in result ? result.error : graph?.error;
+  if (error !== undefined) {
     return (
       <div
         className="flex items-center justify-center h-full min-h-[400px]"
@@ -170,14 +143,13 @@ export const MermaidFlowChartGraph: React.FC<MermaidFlowChartGraphProps> = ({
       >
         <div className="text-destructive space-y-2">
           <div className="font-semibold">Error loading Mermaid diagram</div>
-          <div className="text-sm">{state.error}</div>
+          <div className="text-sm">{error}</div>
         </div>
       </div>
     );
   }
 
-  // No data state
-  if (!state.config || !state.data) {
+  if (!graph || "error" in graph) {
     return (
       <div className="flex items-center justify-center h-full min-h-[400px]" role="status">
         <div className="text-foreground/60">
@@ -187,8 +159,8 @@ export const MermaidFlowChartGraph: React.FC<MermaidFlowChartGraphProps> = ({
     );
   }
 
-  // Render ForceGraph
-  return <ForceGraph data={state.data} config={state.config} {...forceGraphProps} />;
+  const props = { ...graph, ...forceGraphProps };
+  return renderGraph ? renderGraph(props) : <ForceGraph {...props} />;
 };
 
 export default MermaidFlowChartGraph;

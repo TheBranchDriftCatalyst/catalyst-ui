@@ -1,4 +1,4 @@
-import { GraphState, defaultFilters } from "./state";
+import { GraphState, getDefaultFilters } from "./state";
 import { GraphAction } from "./actions";
 
 /**
@@ -54,7 +54,7 @@ export function graphReducer(state: GraphState, action: GraphAction): GraphState
     case "RESET_FILTERS":
       return {
         ...state,
-        filters: defaultFilters,
+        filters: getDefaultFilters(state.config),
       };
 
     case "SET_LAYOUT":

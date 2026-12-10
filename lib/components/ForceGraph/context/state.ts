@@ -43,6 +43,20 @@ export const defaultFilters: GraphFilters = {
   excludedNodeIds: [],
 };
 
+export function getDefaultFilters(config: GraphConfig<string, string>): GraphFilters {
+  return {
+    ...defaultFilters,
+    visibleNodes: {
+      ...defaultFilters.visibleNodes,
+      ...Object.fromEntries(Object.keys(config.nodeTypes).map(kind => [kind, true])),
+    },
+    visibleEdges: {
+      ...defaultFilters.visibleEdges,
+      ...Object.fromEntries(Object.keys(config.edgeTypes).map(kind => [kind, true])),
+    },
+  };
+}
+
 /**
  * Create initial graph state
  */
@@ -50,7 +64,7 @@ export const getInitialState = (config: GraphConfig<any, any>): GraphState => ({
   config,
   rawData: null,
   filteredData: null,
-  filters: defaultFilters,
+  filters: getDefaultFilters(config),
   hoveredNode: null,
   selectedNode: null,
   dimensions: { width: window.innerWidth, height: window.innerHeight },

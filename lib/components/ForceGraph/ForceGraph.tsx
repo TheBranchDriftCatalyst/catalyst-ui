@@ -140,7 +140,7 @@ const ForceGraphInner: React.FC<{
     );
   }
 
-  const nodeSummary = `Graph contains ${displayData.nodes?.length || 0} nodes and ${displayData.links?.length || 0} connections`;
+  const nodeSummary = `Graph contains ${Object.keys(displayData.nodes).length} nodes and ${displayData.edges.length} connections`;
   const interactionHint =
     "Use mouse to hover and click nodes. Keyboard: Delete/Backspace to exclude selected node, Escape to deselect";
 

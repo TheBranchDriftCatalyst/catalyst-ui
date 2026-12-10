@@ -37,7 +37,15 @@ export const GraphProvider: React.FC<{
       const raw = localStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
-        return { ...init, filters: { ...init.filters, ...parsed } };
+        return {
+          ...init,
+          filters: {
+            ...init.filters,
+            ...parsed,
+            visibleNodes: { ...init.filters.visibleNodes, ...parsed.visibleNodes },
+            visibleEdges: { ...init.filters.visibleEdges, ...parsed.visibleEdges },
+          },
+        };
       }
     } catch (e) {
       // ignore parse/localstorage errors and fall back to defaults
