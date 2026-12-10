@@ -16,6 +16,7 @@
    ========================================================================== */
 import * as d3 from "d3";
 import { fuzzyScore } from "../../graph/search";
+import { packMasonry } from "../../graph/masonry";
 import type { SystemGraphEngineOptions, SystemGraphEngineHandle } from "./types";
 
 /**
@@ -685,25 +686,12 @@ export function createSystemGraphEngine(
     const dbNodes = absorbDb ? [] : disp.nodes.filter(n => n.disp === "db");
     const repoColW = repoNodes.length ? Math.max(...repoNodes.map(n => n.w)) : 0;
     const dbColW = dbNodes.length ? Math.max(...dbNodes.map(n => n.w)) : 0;
-    let best = null;
-    for (let C = 1; C <= 4; C++) {
-      const cols = Array.from({ length: C }, () => ({ h: 0, w: 0, blocks: [] }));
-      blocks
-        .slice()
-        .sort((a, b) => b.h - a.h)
-        .forEach(b => {
-          const c = cols.reduce((m, x) => (x.h < m.h ? x : m), cols[0]);
-          c.blocks.push(b);
-          c.h += b.h + BLOCK_GAP;
-          c.w = Math.max(c.w, b.w);
-        });
-      const midW = cols.reduce((a, c) => a + c.w, 0) + (C - 1) * COL_GAP;
-      const height = Math.max(...cols.map(c => c.h - BLOCK_GAP));
-      const width = (repoColW ? repoColW + TIER_GAP : 0) + midW + (dbColW ? TIER_GAP + dbColW : 0);
-      const score = Math.abs(width / height - 1.8);
-      if (!best || score < best.score) best = { C, cols, width, height, score };
-    }
-    const { cols, height: midH } = best;
+    const { cols, height: midH } = packMasonry(blocks, {
+      blockGap: BLOCK_GAP,
+      columnGap: COL_GAP,
+      leftWidth: repoColW ? repoColW + TIER_GAP : 0,
+      rightWidth: dbColW ? TIER_GAP + dbColW : 0,
+    });
 
     /* ---- place middle blocks ---- */
     const clusters = [];
