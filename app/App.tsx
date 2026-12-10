@@ -40,22 +40,22 @@ function WiredErrorBoundary({ children }: { children: React.ReactNode }) {
   return <AnalyticsErrorBoundary analytics={analytics}>{children}</AnalyticsErrorBoundary>;
 }
 
+function readTabLocation() {
+  const basePath = import.meta.env.BASE_URL || "/";
+  // Remove base path from pathname before parsing
+  const relativePath = window.location.pathname.replace(new RegExp(`^${basePath}`), "");
+  const pathSegments = relativePath.split("/").filter(Boolean);
+  const section = (pathSegments[0] as Section) || "home";
+  const requestedTab = pathSegments[1] || "welcome";
+  const tab = section === "catalyst" && requestedTab === "forcegraph" ? "graphing" : requestedTab;
+  return { section, tab };
+}
+
 function KitchenSink() {
   const analytics = useAnalytics();
   const seo = useSEO();
 
-  // Read initial section and tab from URL path
-  const getInitialState = () => {
-    const basePath = import.meta.env.BASE_URL || "/";
-    // Remove base path from pathname before parsing
-    const relativePath = window.location.pathname.replace(new RegExp(`^${basePath}`), "");
-    const pathSegments = relativePath.split("/").filter(Boolean);
-    const section = (pathSegments[0] as Section) || "home";
-    const tab = pathSegments[1] || "welcome";
-    return { section, tab };
-  };
-
-  const initialState = getInitialState();
+  const initialState = readTabLocation();
   const [activeSection, setActiveSection] = useState<Section>(initialState.section);
   const [activeTab, setActiveTab] = useState(initialState.tab);
 
@@ -125,12 +125,7 @@ function KitchenSink() {
   // Handle browser back/forward
   useEffect(() => {
     const handlePopState = () => {
-      const basePath = import.meta.env.BASE_URL || "/";
-      // Remove base path from pathname before parsing
-      const relativePath = window.location.pathname.replace(new RegExp(`^${basePath}`), "");
-      const pathSegments = relativePath.split("/").filter(Boolean);
-      const section = (pathSegments[0] as Section) || "home";
-      const tab = pathSegments[1] || "welcome";
+      const { section, tab } = readTabLocation();
       setActiveSection(section);
       setActiveTab(tab);
 

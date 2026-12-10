@@ -32,10 +32,10 @@
   label: Display
   order: 5
   section: catalyst
-- compKey: ForceGraphTab
-  name: ForceGraph
-  value: forcegraph
-  label: System Graph
+- compKey: GraphingTab
+  name: Graphing
+  value: graphing
+  label: Graphing
   order: 6
   section: catalyst
 - compKey: FormsTab

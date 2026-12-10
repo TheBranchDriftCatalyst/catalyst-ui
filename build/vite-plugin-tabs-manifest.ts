@@ -46,7 +46,7 @@ const TAB_ICONS: Record<string, string> = {
   cards: "🃏",
   components: "🎨",
   animations: "✨",
-  forcegraph: "🕸️",
+  graphing: "🕸️",
   forms: "📝",
   observability: "📊",
   githubprofile: "👤",

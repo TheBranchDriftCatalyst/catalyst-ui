@@ -140,31 +140,30 @@ export const TAB_SEO_CONFIG: Record<string, Partial<SEOMetadata>> = {
     },
   },
 
-  forcegraph: {
-    title: "System Graph - Catalyst UI",
-    description:
-      "Explore cluster resources and their relationships in the interactive System Graph.",
+  graphing: {
+    title: "Graphing - Catalyst UI",
+    description: "Explore React components for topology diagrams and guided graph tours.",
     keywords: [
       "d3.js",
-      "system graph",
+      "graphing",
       "graph visualization",
       "network visualization",
       "data visualization",
     ],
-    canonical: `${BASE_URL}/catalyst/forcegraph`,
+    canonical: `${BASE_URL}/catalyst/graphing`,
     openGraph: {
-      title: "System Graph - Catalyst UI",
-      description: "Interactive cluster topology and resource relationships",
+      title: "Graphing - Catalyst UI",
+      description: "React components for graph visualization",
       type: "website",
-      image: getOGImageUrl("forcegraph"),
-      url: `${BASE_URL}/catalyst/forcegraph`,
+      image: getOGImageUrl("graphing"),
+      url: `${BASE_URL}/catalyst/graphing`,
       siteName: SITE_NAME,
     },
     twitter: {
       card: "summary_large_image",
-      title: "System Graph - Catalyst UI",
-      description: "Interactive cluster topology and resource relationships",
-      image: getOGImageUrl("forcegraph"),
+      title: "Graphing - Catalyst UI",
+      description: "React components for graph visualization",
+      image: getOGImageUrl("graphing"),
     },
   },
 
