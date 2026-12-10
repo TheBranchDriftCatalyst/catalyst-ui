@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import ForceGraph from "./ForceGraph";
-import { GraphData } from "./types";
+import { InteractiveGraph, type GraphConfig, type GraphTopology } from "../InteractiveGraph";
+import { DockerGraphConfig } from "./config/DockerGraphConfig";
+import type { GraphData } from "./types";
 
 // Sample Docker-style graph data
 const sampleGraphData: GraphData = {
@@ -184,9 +185,21 @@ const enrichEdges = (data: GraphData): GraphData => {
 
 const fullGraphData = enrichEdges(sampleGraphData);
 
+function DockerGraphStory({
+  data,
+  config = DockerGraphConfig,
+  storageKey,
+}: {
+  data: GraphTopology;
+  config?: GraphConfig;
+  storageKey?: string;
+}) {
+  return <InteractiveGraph topology={data} config={config} storageKey={storageKey} />;
+}
+
 const meta = {
   title: "Display/ForceGraph",
-  component: ForceGraph,
+  component: DockerGraphStory,
   parameters: {
     layout: "fullscreen",
   },
@@ -197,7 +210,7 @@ const meta = {
       control: { type: "object" },
     },
   },
-} satisfies Meta<typeof ForceGraph>;
+} satisfies Meta<typeof DockerGraphStory>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
