@@ -193,7 +193,6 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
      dedicated "homelab hub" toggle (controls panel) brings it back. Its edges
      drop automatically (buildDisplay filters hidden endpoints). */
   if (HUB_ID) hidden.add(HUB_ID);
-  const hubHiddenByDefault = HUB_ID != null;
   let absorbDb = false;                    // databases folded into owner-card chips
   let absorbRepo = false;                  // repos folded into card chips
   /* Volumes default ABSORBED (TALOS-gsgh.29): a PVC is a "vol" chip on its
@@ -1575,8 +1574,10 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   function netdiffCounts() {
     let unprot = 0, covered = 0, dead = 0;
     ALL_EDGES.forEach(e => {
-      if (e.kind === "talks-to") pairDeclared(e.src, e.dst) ? covered++ : unprot++;
-      else if (e.kind === "netpol" && !pairObserved(e.src, e.dst)) dead++;
+      if (e.kind === "talks-to") {
+        if (pairDeclared(e.src, e.dst)) covered++;
+        else unprot++;
+      } else if (e.kind === "netpol" && !pairObserved(e.src, e.dst)) dead++;
     });
     return { unprot, covered, dead };
   }
@@ -3137,7 +3138,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       .then(() => flashBtn("btn-export-prompt", "✓ copied"))
       .catch(() => { // fallback for non-secure contexts
         const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta);
-        ta.select(); try { document.execCommand("copy"); flashBtn("btn-export-prompt", "✓ copied"); } catch (e) {}
+        ta.select(); try { document.execCommand("copy"); flashBtn("btn-export-prompt", "✓ copied"); } catch {}
         document.body.removeChild(ta);
       });
   }
@@ -3149,8 +3150,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     URL.revokeObjectURL(a.href);
     flashBtn("btn-download-prompt", "✓ saved");
   }
-  document.getElementById("btn-export-prompt") && document.getElementById("btn-export-prompt").addEventListener("click", exportPromptCopy);
-  document.getElementById("btn-download-prompt") && document.getElementById("btn-download-prompt").addEventListener("click", exportPromptDownload);
+  document.getElementById("btn-export-prompt")?.addEventListener("click", exportPromptCopy);
+  document.getElementById("btn-download-prompt")?.addEventListener("click", exportPromptDownload);
 
   function renderSchema(schema) {
     const annos = Array.isArray(schema.annotations) ? schema.annotations : [];
@@ -3401,7 +3402,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       applyIncidentClasses();
       updateLiveMeta();
       refreshOpenDetails();
-    } catch (e) {
+    } catch {
       /* transient failure (backend restarting, network blip): keep the last
          good snapshot painted and keep polling — never surface an error */
     }
