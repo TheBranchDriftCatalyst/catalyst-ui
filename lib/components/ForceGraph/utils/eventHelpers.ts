@@ -13,7 +13,6 @@
  * **Use Cases:**
  * - Node dragging without triggering pan
  * - Click events without triggering zoom
- * - Preventing default browser behaviors
  * - Safe event handling in React components
  *
  * @module ForceGraph/utils/eventHelpers
@@ -61,8 +60,6 @@ const log = createLogger("ForceGraph:eventHelpers");
  *   node.y = event.y;
  * }
  * ```
- *
- * @see {@link safeStopEvent} to also prevent default behavior
  */
 export const safeStopPropagation = (event: any): void => {
   try {
@@ -73,81 +70,4 @@ export const safeStopPropagation = (event: any): void => {
       log.warn("Failed to stop event propagation", err);
     }
   }
-};
-
-/**
- * Safely prevent default behavior of a D3 drag event
- *
- * Stops the browser's default handling of the event (e.g., text selection,
- * context menu, link navigation). Essential for custom drag interactions.
- *
- * **Why It's Safe:**
- * - Gracefully handles missing sourceEvent
- * - Won't throw if preventDefault doesn't exist
- * - Logs errors only in development
- * - Silent failure in production
- *
- * **Common Use:**
- * ```typescript
- * const dragBehavior = d3.drag()
- *   .on('start', (event) => {
- *     safePreventDefault(event);  // Prevent text selection
- *   });
- * ```
- *
- * @param event - D3 drag event or any event with sourceEvent property
- *
- * @see {@link safeStopEvent} to also stop propagation
- */
-export const safePreventDefault = (event: any): void => {
-  try {
-    event?.sourceEvent?.preventDefault();
-  } catch (err) {
-    // Silently fail
-    if (process.env.NODE_ENV === "development") {
-      log.warn("Failed to prevent default behavior", err);
-    }
-  }
-};
-
-/**
- * Combines stopPropagation and preventDefault for complete event control
- *
- * Convenience function that both stops event bubbling AND prevents default
- * browser behavior. Use this when you want total control over event handling.
- *
- * **What It Does:**
- * 1. Stops event from bubbling to parent elements
- * 2. Prevents browser's default handling
- *
- * **When to Use:**
- * - Custom drag-and-drop implementations
- * - Preventing all default behaviors
- * - Isolating event handling to specific elements
- * - Node/edge interaction handlers
- *
- * **Example Use Cases:**
- * - Dragging nodes without text selection
- * - Custom context menus without browser menu
- * - Click handlers that shouldn't trigger parent actions
- *
- * @param event - D3 drag event or any event with sourceEvent property
- *
- * @example
- * ```typescript
- * const dragBehavior = d3.drag()
- *   .on('drag', (event, d) => {
- *     safeStopEvent(event);  // Complete event isolation
- *     d.x = event.x;
- *     d.y = event.y;
- *     updateVisualization();
- *   });
- * ```
- *
- * @see {@link safeStopPropagation} for just stopping bubbling
- * @see {@link safePreventDefault} for just preventing defaults
- */
-export const safeStopEvent = (event: any): void => {
-  safeStopPropagation(event);
-  safePreventDefault(event);
 };

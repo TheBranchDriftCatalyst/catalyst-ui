@@ -1,4 +1,4 @@
-import JsonTreeView from "@/catalyst-ui/components/ForceGraph/components/JsonTreeView";
+import { JsonTreeView } from "@/catalyst-ui/components/JsonTreeView";
 import { THEME_NAMES } from "@/catalyst-ui/contexts/Theme/registry";
 
 export function JsonTreeViewDemo() {

@@ -6,7 +6,7 @@ export { default as Legend } from "./Legend";
 export { default as NodeDetails } from "./NodeDetails";
 export { default as FilterPanel } from "./FilterPanel";
 export { default as Title } from "./Title";
-export { default as JsonTreeView } from "./components/JsonTreeView";
+export { JsonTreeView } from "../JsonTreeView";
 
 // Context and hooks
 export {

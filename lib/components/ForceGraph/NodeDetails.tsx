@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { NodeData } from "./types";
-import JsonTreeView from "./components/JsonTreeView";
+import { JsonTreeView } from "../JsonTreeView";
 import { useFloatingPanel } from "./hooks/useFloatingPanel";
 
 interface NodeDetailsProps {

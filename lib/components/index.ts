@@ -8,6 +8,7 @@ export * from "./CatalystHeader";
 export * from "./CodeBlock";
 export * from "./CodeFlipCard";
 export * from "./ForceGraph";
+export { JsonTreeView } from "./JsonTreeView";
 export * from "./LocaleSwitcher";
 export * from "./LoggerControl";
 export * from "./LogViewer";

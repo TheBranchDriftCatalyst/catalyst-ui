@@ -66,7 +66,6 @@ import {
   QuickFilter,
   AttributeFilter,
 } from "./types";
-import { NodeTypeOption, EdgeTypeOption } from "../types/filterTypes";
 import { NodeData } from "../types";
 
 /**
@@ -536,95 +535,3 @@ export const getDockerNodeConfig = (kind: DockerNodeKind): NodeTypeConfig => {
 export const getDockerEdgeConfig = (kind: DockerEdgeKind): EdgeTypeConfig => {
   return dockerEdgeTypes[kind];
 };
-
-/**
- * Docker status filter options (legacy export).
- *
- * @deprecated Use `DockerGraphConfig.statusFilterOptions` instead.
- * This export is maintained for backwards compatibility.
- *
- * @remarks
- * Provides the same array of FilterOption objects as
- * `DockerGraphConfig.statusFilterOptions`. Prefer using the config
- * property for consistency.
- *
- * @example
- * ```typescript
- * // Deprecated
- * import { DOCKER_STATUS_FILTER_OPTIONS } from './config/DockerGraphConfig';
- *
- * // Preferred
- * import { DockerGraphConfig } from './config/DockerGraphConfig';
- * const options = DockerGraphConfig.statusFilterOptions;
- * ```
- */
-export const DOCKER_STATUS_FILTER_OPTIONS = dockerStatusFilterOptions;
-
-/**
- * Docker node type options for UI components.
- *
- * @remarks
- * Pre-formatted array of node type options suitable for rendering in
- * filter checkboxes, legends, or other UI components. Each option includes
- * the kind, label, and color for visual consistency.
- *
- * Derived from `dockerNodeTypes` configuration.
- *
- * @example
- * ```typescript
- * import { DOCKER_NODE_TYPE_OPTIONS } from './config/DockerGraphConfig';
- *
- * // Render as checkboxes
- * {DOCKER_NODE_TYPE_OPTIONS.map(opt => (
- *   <label key={opt.kind} style={{ color: opt.color }}>
- *     <input
- *       type="checkbox"
- *       checked={visibleNodes[opt.kind]}
- *       onChange={() => toggleNode(opt.kind)}
- *     />
- *     {opt.label}
- *   </label>
- * ))}
- * ```
- */
-export const DOCKER_NODE_TYPE_OPTIONS: NodeTypeOption[] = Object.entries(dockerNodeTypes).map(
-  ([kind, config]) => ({
-    kind: kind as any,
-    label: config.label,
-    color: config.color,
-  })
-);
-
-/**
- * Docker edge type options for UI components.
- *
- * @remarks
- * Pre-formatted array of edge type options suitable for rendering in
- * filter checkboxes, legends, or other UI components. Each option includes
- * the kind and label.
- *
- * Derived from `dockerEdgeTypes` configuration.
- *
- * @example
- * ```typescript
- * import { DOCKER_EDGE_TYPE_OPTIONS } from './config/DockerGraphConfig';
- *
- * // Render as checkboxes
- * {DOCKER_EDGE_TYPE_OPTIONS.map(opt => (
- *   <label key={opt.kind}>
- *     <input
- *       type="checkbox"
- *       checked={visibleEdges[opt.kind]}
- *       onChange={() => toggleEdge(opt.kind)}
- *     />
- *     {opt.label}
- *   </label>
- * ))}
- * ```
- */
-export const DOCKER_EDGE_TYPE_OPTIONS: EdgeTypeOption[] = Object.entries(dockerEdgeTypes).map(
-  ([kind, config]) => ({
-    kind: kind as any,
-    label: config.label,
-  })
-);
