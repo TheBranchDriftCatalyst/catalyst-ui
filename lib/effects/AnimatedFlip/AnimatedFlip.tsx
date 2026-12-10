@@ -98,6 +98,7 @@ const AnimatedFlipComponent = React.forwardRef<HTMLDivElement, AnimatedFlipProps
       position: isFlipped ? "absolute" : "relative",
       top: isFlipped ? 0 : undefined,
       left: isFlipped ? 0 : undefined,
+      right: isFlipped ? 0 : undefined,
     };
 
     const backFaceStyle: React.CSSProperties = {
@@ -105,6 +106,7 @@ const AnimatedFlipComponent = React.forwardRef<HTMLDivElement, AnimatedFlipProps
       position: isFlipped ? "relative" : "absolute",
       top: isFlipped ? undefined : 0,
       left: isFlipped ? undefined : 0,
+      right: isFlipped ? undefined : 0,
       transform: direction === "horizontal" ? "rotateY(180deg)" : "rotateX(180deg)",
     };
 
