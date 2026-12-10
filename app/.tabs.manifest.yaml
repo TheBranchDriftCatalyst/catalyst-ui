@@ -35,7 +35,7 @@
 - compKey: ForceGraphTab
   name: ForceGraph
   value: forcegraph
-  label: Force Graph
+  label: System Graph
   order: 6
   section: catalyst
 - compKey: FormsTab

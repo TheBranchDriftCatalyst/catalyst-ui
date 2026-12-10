@@ -141,20 +141,20 @@ export const TAB_SEO_CONFIG: Record<string, Partial<SEOMetadata>> = {
   },
 
   forcegraph: {
-    title: "Force Graph - Catalyst UI",
+    title: "System Graph - Catalyst UI",
     description:
-      "Interactive D3.js force-directed graph visualization component. Visualize networks, relationships, and hierarchies with customizable nodes and edges.",
+      "Explore cluster resources and their relationships in the interactive System Graph.",
     keywords: [
       "d3.js",
-      "force graph",
+      "system graph",
       "graph visualization",
       "network visualization",
       "data visualization",
     ],
     canonical: `${BASE_URL}/catalyst/forcegraph`,
     openGraph: {
-      title: "Force Graph - Catalyst UI",
-      description: "Interactive D3.js force-directed graph visualization",
+      title: "System Graph - Catalyst UI",
+      description: "Interactive cluster topology and resource relationships",
       type: "website",
       image: getOGImageUrl("forcegraph"),
       url: `${BASE_URL}/catalyst/forcegraph`,
@@ -162,8 +162,8 @@ export const TAB_SEO_CONFIG: Record<string, Partial<SEOMetadata>> = {
     },
     twitter: {
       card: "summary_large_image",
-      title: "Force Graph - Catalyst UI",
-      description: "Interactive D3.js force-directed graph visualization",
+      title: "System Graph - Catalyst UI",
+      description: "Interactive cluster topology and resource relationships",
       image: getOGImageUrl("forcegraph"),
     },
   },
