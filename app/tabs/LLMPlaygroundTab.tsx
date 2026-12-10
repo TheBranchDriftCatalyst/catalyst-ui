@@ -7,7 +7,7 @@ import PlaygroundApp from "./llm-playground/PlaygroundApp";
 
 export const TAB_ORDER = 95;
 export const TAB_LABEL = "LLM Playground";
-export const TAB_SECTION = "projects";
+export const TAB_SECTION = "catalyst";
 
 export function LLMPlaygroundTab() {
   return (

@@ -167,6 +167,26 @@ export const TAB_SEO_CONFIG: Record<string, Partial<SEOMetadata>> = {
     },
   },
 
+  llmplayground: {
+    title: "Catalyst LLM Playground - Catalyst UI",
+    description: "Try the Catalyst LLM SDK with chat, model comparison, and prompt examples.",
+    canonical: `${BASE_URL}/catalyst/llmplayground`,
+    openGraph: {
+      title: "Catalyst LLM Playground",
+      description: "Try the Catalyst LLM SDK with chat, model comparison, and prompt examples.",
+      type: "website",
+      image: getOGImageUrl("llmplayground"),
+      url: `${BASE_URL}/catalyst/llmplayground`,
+      siteName: SITE_NAME,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: "Catalyst LLM Playground",
+      description: "Try the Catalyst LLM SDK with chat, model comparison, and prompt examples.",
+      image: getOGImageUrl("llmplayground"),
+    },
+  },
+
   theming: {
     title: "Theming System - Catalyst UI",
     description:

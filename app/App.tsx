@@ -47,8 +47,17 @@ function readTabLocation() {
   const pathSegments = relativePath.split("/").filter(Boolean);
   const section = (pathSegments[0] as Section) || "home";
   const requestedTab = pathSegments[1] || "welcome";
+  if (requestedTab === "llmplayground" && (section === "projects" || section === "catalyst")) {
+    const subpath = pathSegments.slice(2).join("/");
+    return {
+      section: "catalyst" as const,
+      tab: requestedTab,
+      subpath: subpath ? `/${subpath}` : "",
+    };
+  }
+
   const tab = section === "catalyst" && requestedTab === "forcegraph" ? "graphing" : requestedTab;
-  return { section, tab };
+  return { section, tab, subpath: "" };
 }
 
 function KitchenSink() {
@@ -102,10 +111,11 @@ function KitchenSink() {
 
   // Update URL when section or tab changes
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
     const basePath = import.meta.env.BASE_URL || "/";
-    const newPath = `${basePath}${activeSection}/${activeTab}`;
-    const newUrl = params.toString() ? `${newPath}?${params.toString()}` : newPath;
+    const current = readTabLocation();
+    const sameTab = current.section === activeSection && current.tab === activeTab;
+    const newPath = `${basePath}${activeSection}/${activeTab}${sameTab ? current.subpath : ""}`;
+    const newUrl = `${newPath}${window.location.search}${sameTab ? window.location.hash : ""}`;
     window.history.replaceState({}, "", newUrl);
 
     // Track page view in analytics
