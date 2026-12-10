@@ -80,6 +80,39 @@ import type {
   EdgeType,
 } from "./types";
 
+const nodeIdPattern = /^[\w-]+?(?=$|\s|[\[({>;]|<-->|-->|---|-?\.->|==>|~~~)/;
+const edgePattern =
+  /^(<-->|-->|---|-?\.->|==>|~~~)\s*(?:\|"([^"]*)"\|\s*|\|([^|]*)\|\s*|"([^"]*)"\s*)?/;
+
+const nodeShapes: { regex: RegExp; shape: NodeShape }[] = [
+  // Triple parentheses (must come before double)
+  { regex: /^\(\(\(([^)]+)\)\)\)/, shape: "double_circle" },
+  // Double braces
+  { regex: /^\{\{([^}]+)\}\}/, shape: "hexagon" },
+  // Double brackets
+  { regex: /^\[\[([^\]]+)\]\]/, shape: "subroutine" },
+  // Double parentheses
+  { regex: /^\(\(([^)]+)\)\)/, shape: "circle" },
+  // Stadium
+  { regex: /^\(\[([^\]]+)\]\)/, shape: "stadium" },
+  // Database
+  { regex: /^\[\(([^)]+)\)\]/, shape: "database" },
+  // Trapezoid variations
+  { regex: /^\[\\([^/]+)\/\]/, shape: "trapezoid_alt" },
+  { regex: /^\[\/([^\\]+)\\\]/, shape: "trapezoid" },
+  // Parallelogram variations
+  { regex: /^\[\\([^\\]+)\\\]/, shape: "parallelogram_alt" },
+  { regex: /^\[\/([^\/]+)\/\]/, shape: "parallelogram" },
+  // Asymmetric
+  { regex: /^>([^\]]+)\]/, shape: "asymmetric" },
+  // Diamond
+  { regex: /^\{([^}]+)\}/, shape: "diamond" },
+  // Round
+  { regex: /^\(([^)]+)\)/, shape: "round" },
+  // Rectangle (basic)
+  { regex: /^\[([^\]]+)\]/, shape: "rectangle" },
+];
+
 /**
  * Parse a Mermaid flowchart into structured data
  *
@@ -171,6 +204,9 @@ class FlowchartParser {
   /** Map of node ID to ParsedNode (deduplicates nodes) */
   private nodes = new Map<string, ParsedNode>();
 
+  /** Node IDs with an explicit label and shape. */
+  private declaredNodes = new Set<string>();
+
   /** Array of parsed edges */
   private edges: ParsedEdge[] = [];
 
@@ -231,16 +267,12 @@ class FlowchartParser {
         continue;
       }
 
-      // Parse edge (contains arrow)
-      if (this.containsEdge(line)) {
-        this.parseEdge(line);
-        continue;
-      }
+      this.parseGraphLine(line);
+    }
 
-      // Parse standalone node
-      if (this.containsNode(line)) {
-        this.parseNode(line);
-      }
+    for (const node of this.nodes.values()) {
+      const subgraph = this.subgraphs.find(group => group.id === node.subgraph);
+      subgraph?.nodeIds.push(node.id);
     }
 
     return {
@@ -303,7 +335,6 @@ class FlowchartParser {
     const id = this.sanitizeId(title);
 
     let direction: FlowDirection | undefined;
-    const nodeIds: string[] = [];
 
     // Find matching 'end'
     this.currentLine++;
@@ -316,32 +347,17 @@ class FlowchartParser {
         if (dirMatch) {
           direction = dirMatch[1] as FlowDirection;
         }
-      }
-      // Parse nodes within subgraph
-      else if (this.containsNode(line) || this.containsEdge(line)) {
+      } else {
         const prevSubgraph = this.currentSubgraph;
         this.currentSubgraph = id;
-
-        if (this.containsEdge(line)) {
-          this.parseEdge(line);
-        } else {
-          this.parseNode(line);
-        }
-
+        this.parseGraphLine(line);
         this.currentSubgraph = prevSubgraph;
       }
 
       this.currentLine++;
     }
 
-    // Collect all nodes that belong to this subgraph
-    for (const node of this.nodes.values()) {
-      if (node.subgraph === id) {
-        nodeIds.push(node.id);
-      }
-    }
-
-    this.subgraphs.push({ id, title, direction, nodeIds });
+    this.subgraphs.push({ id, title, direction, nodeIds: [] });
   }
 
   /**
@@ -405,187 +421,67 @@ class FlowchartParser {
     }
   }
 
-  /**
-   * Check if line contains an edge (arrow)
-   *
-   * @param line - Line to check
-   * @returns True if line contains any arrow syntax
-   *
-   * @example
-   * ```
-   * A --> B        // true
-   * A --- B        // true
-   * A -.-> B       // true
-   * A ==> B        // true
-   * A[Node]        // false
-   * ```
-   */
-  private containsEdge(line: string): boolean {
-    return /-->|---|\.->|==>|~~~|<-->/.test(line);
-  }
+  private parseGraphLine(line: string): void {
+    let rest = line;
 
-  /**
-   * Check if line contains a node definition
-   *
-   * @param line - Line to check
-   * @returns True if line contains node syntax (shape delimiters)
-   *
-   * @example
-   * ```
-   * A[Node]        // true
-   * B(Round)       // true
-   * C{Diamond}     // true
-   * A --> B        // false (edge, not standalone node)
-   * ```
-   */
-  private containsNode(line: string): boolean {
-    return /\w+[\[\(\{]/.test(line);
-  }
+    while (rest) {
+      let source = this.readNode(rest);
+      if (!source) return;
+      rest = source.rest;
 
-  /**
-   * Parse an edge (connection between nodes)
-   *
-   * Parses edge syntax including source, destination, arrow type, and optional label.
-   * Handles multiple edges on a single line and bidirectional arrows.
-   *
-   * **Supported Arrow Types:**
-   * - `-->`: Solid arrow
-   * - `---`: Open line (no arrow)
-   * - `.->`: Dotted arrow
-   * - `==>`: Thick arrow
-   * - `~~~`: Invisible link
-   * - `<-->`: Bidirectional arrow
-   *
-   * **Label Syntax:**
-   * - Pipe format: `A -->|label| B`
-   * - Quote format: `A --> "label" B`
-   *
-   * @param line - Line containing edge(s)
-   *
-   * @example
-   * ```
-   * A --> B
-   * A -->|Yes| B
-   * A --> "No" C
-   * A -.-> B
-   * A ==> B
-   * A <--> B
-   * A --> B --> C  // Multiple edges
-   * ```
-   */
-  private parseEdge(line: string): void {
-    // Match edge patterns with optional labels
-    const edgePattern =
-      /([\w-]+)\s*(-->|---|\.->|==>|~~~|<-->)\s*(?:\|"([^"]+)"\||"([^"]+)")?\s*([\w-]+)/g;
-    let match;
+      // The previous destination becomes the source of the next edge in a chain.
+      let edge = rest.match(edgePattern);
+      while (edge) {
+        if (!this.nodes.has(source.id))
+          this.nodes.set(source.id, this.createDefaultNode(source.id));
+        const target = this.readNode(rest.slice(edge[0].length));
+        if (!target) return;
+        if (!this.nodes.has(target.id))
+          this.nodes.set(target.id, this.createDefaultNode(target.id));
 
-    while ((match = edgePattern.exec(line)) !== null) {
-      const [, src, arrow, labelPipe, labelQuote, dst] = match;
-      const label = labelPipe || labelQuote;
+        const [, arrow, quotedPipeLabel, pipeLabel, quoteLabel] = edge;
+        const label = quotedPipeLabel ?? pipeLabel?.trim() ?? quoteLabel;
+        this.edges.push({
+          src: source.id,
+          dst: target.id,
+          type: this.getEdgeType(arrow),
+          label,
+          bidirectional: arrow === "<-->",
+        });
 
-      const edgeType = this.getEdgeType(arrow);
-      const bidirectional = arrow === "<-->";
-
-      // Ensure nodes exist
-      if (!this.nodes.has(src)) {
-        this.nodes.set(src, this.createDefaultNode(src));
-      }
-      if (!this.nodes.has(dst)) {
-        this.nodes.set(dst, this.createDefaultNode(dst));
+        source = target;
+        rest = target.rest;
+        edge = rest.match(edgePattern);
       }
 
-      this.edges.push({
-        src,
-        dst,
-        type: edgeType,
-        label,
-        bidirectional,
-      });
+      rest = rest.replace(/^;\s*/, "");
     }
   }
 
-  /**
-   * Parse a node definition
-   *
-   * Parses node syntax to extract ID, label, and shape.
-   * Tries multiple shape patterns in priority order (most specific to least specific).
-   *
-   * **Shape Patterns (priority order):**
-   * 1. Triple parentheses: `(((...)))` → double_circle
-   * 2. Double braces: `{{...}}` → hexagon
-   * 3. Double brackets: `[[...]]` → subroutine
-   * 4. Double parentheses: `((...))` → circle
-   * 5. Stadium: `([...])` → stadium
-   * 6. Database: `[(...)]` → database
-   * 7. Trapezoid: `[/...\]` or `[\../]` → trapezoid variants
-   * 8. Parallelogram: `[/.../]` or `[\..\]` → parallelogram variants
-   * 9. Asymmetric: `>...]` → asymmetric
-   * 10. Diamond: `{...}` → diamond
-   * 11. Round: `(...)` → round
-   * 12. Rectangle: `[...]` → rectangle (default)
-   *
-   * @param line - Line containing node definition
-   *
-   * @example
-   * ```
-   * A[Rectangle]
-   * B(Round)
-   * C([Stadium])
-   * D[[Subroutine]]
-   * E[(Database)]
-   * F((Circle))
-   * G{Diamond}
-   * H{{Hexagon}}
-   * I[/Parallelogram/]
-   * J(((Double Circle)))
-   * ```
-   */
-  private parseNode(line: string): void {
-    // Try to match different node patterns
-    const patterns = [
-      // Triple parentheses (must come before double)
-      { regex: /([\w-]+)\(\(\(([^)]+)\)\)\)/, shape: "double_circle" as NodeShape },
-      // Double braces
-      { regex: /([\w-]+)\{\{([^}]+)\}\}/, shape: "hexagon" as NodeShape },
-      // Double brackets
-      { regex: /([\w-]+)\[\[([^\]]+)\]\]/, shape: "subroutine" as NodeShape },
-      // Double parentheses
-      { regex: /([\w-]+)\(\(([^)]+)\)\)/, shape: "circle" as NodeShape },
-      // Stadium
-      { regex: /([\w-]+)\(\[([^\]]+)\]\)/, shape: "stadium" as NodeShape },
-      // Database
-      { regex: /([\w-]+)\[\(([^)]+)\)\]/, shape: "database" as NodeShape },
-      // Trapezoid variations
-      { regex: /([\w-]+)\[\\([^/]+)\/\]/, shape: "trapezoid_alt" as NodeShape },
-      { regex: /([\w-]+)\[\/([^\\]+)\\\]/, shape: "trapezoid" as NodeShape },
-      // Parallelogram variations
-      { regex: /([\w-]+)\[\\([^\\]+)\\\]/, shape: "parallelogram_alt" as NodeShape },
-      { regex: /([\w-]+)\[\/([^\/]+)\/\]/, shape: "parallelogram" as NodeShape },
-      // Asymmetric
-      { regex: /([\w-]+)>([^\]]+)\]/, shape: "asymmetric" as NodeShape },
-      // Diamond
-      { regex: /([\w-]+)\{([^}]+)\}/, shape: "diamond" as NodeShape },
-      // Round
-      { regex: /([\w-]+)\(([^)]+)\)/, shape: "round" as NodeShape },
-      // Rectangle (basic)
-      { regex: /([\w-]+)\[([^\]]+)\]/, shape: "rectangle" as NodeShape },
-    ];
+  private readNode(text: string): { id: string; rest: string } | undefined {
+    const id = text.match(nodeIdPattern)?.[0];
+    if (!id) return;
 
-    for (const { regex, shape } of patterns) {
-      const match = line.match(regex);
-      if (match) {
-        const [, id, label] = match;
-        if (!this.nodes.has(id)) {
-          this.nodes.set(id, {
-            id,
-            label: label.replace(/<br\/?>/g, "\n").trim(),
-            shape,
-            subgraph: this.currentSubgraph || undefined,
-          });
-        }
-        return;
+    const afterId = text.slice(id.length);
+    for (const { regex, shape } of nodeShapes) {
+      const match = afterId.match(regex);
+      if (!match) continue;
+
+      if (!this.declaredNodes.has(id)) {
+        this.nodes.set(id, {
+          ...this.nodes.get(id),
+          id,
+          label: match[1].replace(/<br\/?>/g, "\n").trim(),
+          shape,
+          subgraph: this.currentSubgraph || undefined,
+        });
+        this.declaredNodes.add(id);
       }
+
+      return { id, rest: afterId.slice(match[0].length).trimStart() };
     }
+
+    return { id, rest: afterId.trimStart() };
   }
 
   /**
@@ -622,6 +518,7 @@ class FlowchartParser {
         return "solid";
       case "---":
         return "open";
+      case "-.->":
       case ".->":
         return "dotted";
       case "==>":
