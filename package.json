@@ -104,6 +104,10 @@
       "types": "./dist/lib/graph/operations.d.ts",
       "import": "./dist/lib/graph/operations.js"
     },
+    "./graph/runtime": {
+      "types": "./dist/lib/graph/systemGraphRuntime.d.ts",
+      "import": "./dist/lib/graph/systemGraphRuntime.js"
+    },
     "./graph/styles.css": "./dist/lib/components/SystemGraph/SystemGraph.css",
     "./themes/*": "./dist/themes/*.css",
     "./styles/*": "./dist/contexts/Theme/styles/*.css",

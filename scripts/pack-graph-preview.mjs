@@ -111,7 +111,7 @@ try {
     JSON.stringify(
       {
         name,
-        version: `${version}-graph-preview.1`,
+        version: `${version}-graph-preview.2`,
         private: true,
         type: "module",
         exports,
