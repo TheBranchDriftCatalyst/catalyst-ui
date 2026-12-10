@@ -15,6 +15,7 @@
    surface (createSystemGraphEngine's signature + ./types) is fully typed.
    ========================================================================== */
 import * as d3 from "d3";
+import { fuzzyScore } from "../../graph/search";
 import type { SystemGraphEngineOptions, SystemGraphEngineHandle } from "./types";
 
 /**
@@ -2165,25 +2166,6 @@ export function createSystemGraphEngine(
     name: n.kind === "Repo" ? repoShortName(n) : n.name || n.id,
     fields: [n.name || "", n.id, n.group || "", ...hostsOf(n)].filter(Boolean),
   }));
-  function fuzzyScore(q, s) {
-    q = q.toLowerCase();
-    s = String(s).toLowerCase();
-    if (!q) return -Infinity;
-    const idx = s.indexOf(q);
-    if (idx === 0) return 100 - s.length * 0.3; // prefix match
-    if (idx > 0) return 70 - idx - s.length * 0.2; // substring match
-    let si = 0,
-      score = 0,
-      streak = 0; // subsequence match
-    for (const ch of q) {
-      const f = s.indexOf(ch, si);
-      if (f < 0) return -Infinity;
-      streak = f === si ? streak + 1 : 1;
-      score += 2 + streak * 2 - (f - si) * 0.5;
-      si = f + 1;
-    }
-    return Math.min(score, 60) - s.length * 0.1;
-  }
   function searchMatches(q) {
     if (!q.trim()) return [];
     return SEARCH_POOL.map(p => ({ p, s: Math.max(...p.fields.map(f => fuzzyScore(q, f))) }))
