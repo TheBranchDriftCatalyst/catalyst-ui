@@ -2,6 +2,7 @@
 import { coalesceBuckets } from "./operations";
 import { fuzzyScore } from "./search";
 import { packMasonry } from "./masonry";
+import { scopeSystemGraphShell } from "./systemGraphMount";
 
 export interface SystemGraphRuntimeOptions {
   graph?: {
@@ -14,7 +15,17 @@ export interface SystemGraphRuntimeOptions {
     special: Readonly<Record<string, unknown>>;
   };
   d3: typeof import("d3");
-  apiBase?: string;
+  /** Defaults to the page's relative API in classic mode. Embedded graphs opt in. */
+  apiBase?: string | null;
+  /** Supply graph API responses through the host's transport. The signal belongs to this mount. */
+  fetchData?: (url: URL, init: RequestInit) => Promise<Response>;
+  /** Translate a host node to a topology kind. Return undefined to keep its original kind. */
+  classifyNode?: (node: Readonly<Record<string, unknown>>) =>
+    "Repo" | "App" | "Cloud" | "VM" | "Database" | "Volume" | "Zone" | undefined;
+  /** A positioned container holding a System Graph shell. Omit for the classic page. */
+  mount?: HTMLElement;
+  /** Persist views and panel positions for this mount. Omit for an ephemeral embedded graph. */
+  storageKey?: string;
 }
 
 export interface SystemGraphRuntimeHandle {
@@ -26,9 +37,24 @@ export interface SystemGraphRuntimeHandle {
   toggleGroup(group: string): void;
 }
 
-/** Mount the renderer once after the host loads its graph data and document shell. */
+/** Mount the renderer against a prepared classic or embedded shell. */
 export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphRuntimeHandle {
-  const { graph, icons, d3, apiBase = "api/" } = options;
+  const { graph, icons, d3, mount, storageKey, classifyNode, fetchData } = options;
+  const apiBase = options.apiBase === undefined ? (mount && !fetchData ? null : "api/") : options.apiBase;
+  const shell = scopeSystemGraphShell(mount);
+  const { byId, query, queryAll, mode: modeRoot, events: inputTarget } = shell;
+  const viewportOrigin = () => mount?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  const memory = new Map();
+  const viewKey = storageKey ?? (!mount ? "catalyst-system-graph:views" : null);
+  const panelKey = storageKey != null ? storageKey + ":panels" : !mount ? "catalyst-system-graph:panels" : null;
+  function readStore(slot, key) {
+    try { return (key ? JSON.parse(localStorage.getItem(key)) : memory.get(slot)) || {}; }
+    catch { return {}; }
+  }
+  function writeStore(slot, key, value) {
+    if (!key) { memory.set(slot, value); return; }
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage off */ }
+  }
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const timeouts = new Set();
@@ -37,8 +63,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   const activeMouseGestures = new Map();
   const downloadUrls = new Set();
   const bodyModes = ["clean", "details-open", "docs", "incident", "exposure", "panel-dragging", "touring"];
-  const initialBodyModes = bodyModes.filter(mode => document.body.classList.contains(mode));
-  const initialCheckboxes = Array.from(document.querySelectorAll('#controls input[type="checkbox"]'))
+  const initialBodyModes = bodyModes.filter(mode => modeRoot.classList.contains(mode));
+  const initialCheckboxes = Array.from(queryAll('#controls input[type="checkbox"]'))
     .map(input => [input, input.checked, input.indeterminate]);
 
   function listen(target, type, listener, capture = false) {
@@ -61,7 +87,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
 
   function bindControl(selector, type, listener) {
-    const selection = d3.selectAll(selector).on(type + ".systemGraph", listener);
+    const selection = d3.selectAll(queryAll(selector)).on(type + ".systemGraph", listener);
     controlSelections.push(selection);
   }
 
@@ -78,8 +104,11 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     return behavior;
   }
 
-  const apiDirectory = new URL(apiBase.endsWith("/") ? apiBase : apiBase + "/", document.baseURI);
-  const apiUrl = (path: string) => new URL(path, apiDirectory);
+  const apiDirectory = apiBase == null ? null : new URL(apiBase.endsWith("/") ? apiBase : apiBase + "/", document.baseURI);
+  const requestData = (path: string) => (fetchData ?? fetch)(
+    new URL(path, apiDirectory), { headers: { Accept: "application/json" }, signal }
+  );
+  const resourceUrl = (name: string) => `url(#${shell.id(name)})`;
 
   const GRAPH = graph?.nodes ? graph : { meta: {}, nodes: {}, edges: [] };
 
@@ -89,7 +118,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
                        "netpol": "#fb7185", "talks-to": "#67e8f9", "owns-volume": "#34d399",
                        "ingress": "#38bdf8" };
 
-  const ALL_NODES  = Object.values(GRAPH.nodes).map(n => ({ ...n }));
+  const ALL_NODES  = Object.values(GRAPH.nodes).map(n => ({ ...n, kind: classifyNode?.(n) ?? n.kind }));
   const NODE_BY_ID = new Map(ALL_NODES.map(n => [n.id, n]));
   const ALL_EDGES  = GRAPH.edges.filter(e => NODE_BY_ID.has(e.src) && NODE_BY_ID.has(e.dst));
 
@@ -1059,15 +1088,18 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
 
   /* ------------------------------- SVG SETUP ------------------------------- */
-  const svg = d3.select("#graph");
+  const svg = d3.select(byId("graph"));
   const initialViewBox = svg.attr("viewBox");
   const initialSvgStyle = svg.attr("style");
-  let W = window.innerWidth, H = window.innerHeight;
+  const initialTabIndex = svg.attr("tabindex");
+  if (mount && initialTabIndex == null) svg.attr("tabindex", 0);
+  let W = mount ? Math.max(1, mount.clientWidth) : window.innerWidth;
+  let H = mount ? Math.max(1, mount.clientHeight) : window.innerHeight;
   svg.attr("viewBox", [0, 0, W, H]);
 
   const defs = svg.append("defs");
   function glowFilter(id, blur) {
-    const f = defs.append("filter").attr("id", id)
+    const f = defs.append("filter").attr("id", shell.id(id))
       .attr("x", "-80%").attr("y", "-80%").attr("width", "260%").attr("height", "260%");
     f.append("feGaussianBlur").attr("in", "SourceGraphic").attr("stdDeviation", blur).attr("result", "b");
     const m = f.append("feMerge");
@@ -1077,7 +1109,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   glowFilter("glow-sm", 1.6);
   glowFilter("glow-hub", 6);
 
-  const hubGrad = defs.append("linearGradient").attr("id", "hub-grad")
+  const hubGrad = defs.append("linearGradient").attr("id", shell.id("hub-grad"))
     .attr("x1", "0").attr("y1", "0").attr("x2", "0").attr("y2", "1");
   hubGrad.append("stop").attr("offset", "0%").attr("stop-color", "#3a2d0c");
   hubGrad.append("stop").attr("offset", "100%").attr("stop-color", "#1d1605");
@@ -1085,7 +1117,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   Object.entries(Object.assign({}, EDGE_COLOR, { dropped: "#f87171" }))
     .forEach(([kind, color]) => {
       defs.append("marker")
-        .attr("id", "arrow-" + kind)
+        .attr("id", shell.id("arrow-" + kind))
         .attr("viewBox", "0 -4 8 8").attr("refX", 7).attr("refY", 0)
         .attr("markerWidth", 6.5).attr("markerHeight", 6.5).attr("orient", "auto")
         .append("path").attr("d", "M0,-3.2L7,0L0,3.2").attr("fill", color).attr("fill-opacity", 0.85);
@@ -1097,7 +1129,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   const gNodes    = root.append("g").attr("class", "nodes");
   const gLinkLabels = root.append("g").attr("class", "link-labels");   // ×N coalesce-status badges
 
-  const zoom = trackMouseGesture(d3.zoom(), "zoom").scaleExtent([0.06, 4]).on("zoom", ev => {
+  const zoom = trackMouseGesture(d3.zoom(), "zoom").extent(() => [[0, 0], [W, H]]).scaleExtent([0.06, 4]).on("zoom", ev => {
     if (signal.aborted) return;
     root.attr("transform", ev.transform);
     closeCtx();
@@ -1269,8 +1301,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       .classed("diff-dead",        d => netdiffOn && d.kind === "netpol"   && d.dead > 0)
       .classed("diff-live",        d => netdiffOn && d.kind === "netpol"   && d.dead === 0)
       .style("animation", d => d.kind === "talks-to" ? flowAnim(d) : null)
-      .attr("marker-end", d => `url(#arrow-${d.kind === "talks-to" && d.dropped > 0 ? "dropped" : d.kind})`)
-      .attr("filter", "url(#glow-sm)");
+      .attr("marker-end", d => resourceUrl("arrow-" + (d.kind === "talks-to" && d.dropped > 0 ? "dropped" : d.kind)))
+      .attr("filter", resourceUrl("glow-sm"));
 
     /* ×N coalesce-status labels: an edge that aggregates >1 underlying relationship
        (a coalesced / collapsed edge) gets a ×N at its midpoint, so the LINE itself
@@ -1328,10 +1360,10 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       .attr("x", d => -d.w / 2).attr("y", d => -d.h / 2)
       .attr("width", d => d.w).attr("height", d => d.h)
       .attr("rx", d => d.disp === "super" || d.disp === "roll" ? 14 : (d.id === HUB_ID ? 14 : 8))
-      .attr("fill", d => d.id === HUB_ID ? "url(#hub-grad)" : null)
+      .attr("fill", d => d.id === HUB_ID ? resourceUrl("hub-grad") : null)
       .style("stroke", d => d.disp === "roll" ? d.rollColor : null)
       .style("fill", d => d.disp === "roll" ? "rgba(14,18,32,0.92)" : null)
-      .attr("filter", d => d.id === HUB_ID ? "url(#glow-hub)" : "url(#glow-sm)");
+      .attr("filter", d => d.id === HUB_ID ? resourceUrl("glow-hub") : resourceUrl("glow-sm"));
     /* stacked-card ghosts: offset down-right behind the rollup, kind-tinted */
     ndAll.select("rect.roll-ghost-1").attr("x", d => -d.w / 2 + 9).attr("y", d => -d.h / 2 + 9)
       .attr("width", d => d.w).attr("height", d => d.h).attr("rx", 13).style("stroke", d => d.rollColor);
@@ -1471,10 +1503,13 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     const { minX, minY, maxX, maxY } = layoutBBox;
     const width = maxX - minX, height = maxY - minY;
     if (width <= 0 || height <= 0) return;
-    const clean = document.body.classList.contains("clean");
-    const details = !clean && document.body.classList.contains("details-open");
+    const clean = modeRoot.classList.contains("clean");
+    const details = !clean && modeRoot.classList.contains("details-open");
     // leave room for the controls panel (+ the details rail when it is open)
-    const padL = 56, padR = clean ? 56 : (details ? 580 : 270), padY = 50;
+    const padL = mount ? Math.min(56, W * 0.12) : 56;
+    const reserved = clean ? 56 : (details ? 580 : 270);
+    const padR = mount ? Math.min(reserved, W * 0.35) : reserved;
+    const padY = mount ? Math.min(50, H * 0.2) : 50;
     const k = Math.min((W - padL - padR) / width, (H - padY * 2) / height, 1.5);
     const tx = padL + (W - padL - padR - width * k) / 2 - minX * k;
     const ty = (H - height * k) / 2 - minY * k;
@@ -1499,8 +1534,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
      cluster centers) is reset; everything else (hidden, absorb, docks, edges)
      carries over untouched. */
   function syncGroupingToggle() {
-    const g = document.getElementById("seg-group");
-    const n = document.getElementById("seg-node");
+    const g = byId("seg-group");
+    const n = byId("seg-node");
     if (!g || !n) return;
     const nodeMode = groupingMode === "node";
     g.classList.toggle("active", !nodeMode);
@@ -1522,13 +1557,13 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   bindControl("#seg-group", "click", () => setGroupingMode("group"));
   bindControl("#seg-node", "click", () => setGroupingMode("node"));
   bindControl("#btn-reset", "click", () => zoomToFit(500));
-  bindControl("#chk-clean", "change", function () { document.body.classList.toggle("clean", this.checked); });
+  bindControl("#chk-clean", "change", function () { modeRoot.classList.toggle("clean", this.checked); });
 
   /* absorb toggle drives all satellite kinds (db + repo + vol when the graph
      carries volumes); the split-button menus can drive one each. Volumes boot
      absorbed while db/repo boot released, so the checkbox can start mixed. */
   function syncAbsorbCheckbox() {
-    const chk = document.getElementById("chk-absorb");
+    const chk = byId("chk-absorb");
     const states = [absorbDb, absorbRepo,
       ...(VOLS.length ? [absorbVol && !forceReleaseVol.size] : []),
       ...(ZONES.length ? [absorbZone && !forceReleaseZone.size] : [])];
@@ -1638,7 +1673,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     return { unprot, covered, dead };
   }
   function syncNetdiffToggle() {
-    const box = document.getElementById("chk-netdiff");
+    const box = byId("chk-netdiff");
     if (box) box.checked = netdiffOn;
   }
   function setNetdiff(on) {
@@ -1663,7 +1698,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
      built-in toggles, start UNCHECKED (matching edgeOn above), and are picked up
      by the shared change handler below. */
   (function injectConnectivityToggles() {
-    const ref = document.querySelector('#controls input[data-edge="owns-db"]');
+    const ref = query('#controls input[data-edge="owns-db"]');
     const host = ref && ref.closest(".panel-section");
     if (!host) return;
     const mk = (kind, color, label) => {
@@ -1710,7 +1745,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       l.className = "toggle";
       l.title = "set difference: amber = observed flow with no netpol (unprotected) · dim = netpol with no observed flow (dead policy)";
       l.innerHTML =
-        `<input type="checkbox" id="chk-netdiff" />` +
+        `<input type="checkbox" id="${shell.id("chk-netdiff")}" />` +
         `<span class="swatch sw-netdiff"></span>netpol ⇄ observed diff`;
       host.appendChild(l);
       injectedElements.add(l);
@@ -1724,13 +1759,13 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
      default (universal deployed-from target); this brings it back. */
   (function injectHubToggle() {
     if (!HUB_ID) return;
-    const ref = document.querySelector('#controls input[data-edge="owns-db"]');
+    const ref = query('#controls input[data-edge="owns-db"]');
     const host = ref && ref.closest(".panel-section");
     if (!host) return;
     const l = document.createElement("label");
     l.className = "toggle";
     l.title = "show the talos-homelab Flux hub (hidden by default — a deployed-from target of ~every app)";
-    l.innerHTML = `<input type="checkbox" id="chk-hub" />` +
+    l.innerHTML = `<input type="checkbox" id="${shell.id("chk-hub")}" />` +
       `<span class="swatch" style="background:${KIND_COLOR.Repo}"></span>homelab hub`;
     host.appendChild(l);
     injectedElements.add(l);
@@ -1746,7 +1781,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
      their resulting group counts. Picking an axis rolls that kind up; "none"
      expands it. Mirrors the right-click "coalesce <Kind> by →" submenu. */
   function syncCoalesceUI() {
-    document.querySelectorAll('#controls select[data-coalesce]').forEach(sel => {
+    queryAll('#controls select[data-coalesce]').forEach(sel => {
       const kind = sel.getAttribute("data-coalesce");
       sel.value = coalesceAxis.get(kind) || "";
       const row = sel.closest(".coalesce-row");
@@ -1754,7 +1789,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     });
   }
   (function injectCoalesceControls() {
-    const panel = document.getElementById("controls");
+    const panel = byId("controls");
     if (!panel) return;
     const kinds = COALESCE_KINDS.filter(k =>
       ALL_NODES.filter(n => n.kind === k).length >= 2 && availableAxes(k).length);
@@ -1797,7 +1832,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   });
   function setEdge(kind, on) {
     edgeOn[kind] = on;
-    const box = document.querySelector(`#controls input[data-edge="${kind}"]`);
+    const box = query(`#controls input[data-edge="${kind}"]`);
     if (box) box.checked = on;
     updateEdgeVisibility();
   }
@@ -1807,11 +1842,11 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     closeCtx();
     build(ctxMenu);
     ctxMenu.hidden = false;
-    const r = anchor.getBoundingClientRect();
+    const r = anchor.getBoundingClientRect(), origin = viewportOrigin();
     const mw = ctxMenu.offsetWidth;
-    let x = Math.min(r.right - mw, W - mw - 8); if (x < 8) x = 8;
+    let x = Math.min(r.right - origin.left - mw, W - mw - 8); if (x < 8) x = 8;
     ctxMenu.style.left = x + "px";
-    ctxMenu.style.top = (r.bottom + 6) + "px";
+    ctxMenu.style.top = (r.bottom - origin.top + 6) + "px";
   }
   /* Unified fold ⇄ unfold menu — ONE dropdown (collapse + expand merged). Every
      row shows the CURRENT state and toggles it: a kind reads "⊟ … → chips" when
@@ -1876,8 +1911,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   });
 
   /* ----------------------- HIDE NODES / CONTEXT MENU ------------------------ */
-  const ctxMenu = document.getElementById("ctxmenu");
-  const ctxSub = document.getElementById("ctxsub");
+  const ctxMenu = byId("ctxmenu");
+  const ctxSub = byId("ctxsub");
 
   function closeCtxSub() {
     if (!ctxSub.hidden) { ctxSub.hidden = true; ctxSub.innerHTML = ""; }
@@ -1898,10 +1933,10 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       ctxSub.innerHTML = "";
       build(ctxSub);
       ctxSub.hidden = false;
-      const r = b.getBoundingClientRect();
+      const r = b.getBoundingClientRect(), origin = viewportOrigin();
       const sw = ctxSub.offsetWidth, sh = ctxSub.offsetHeight;
-      let x = r.right + 4; if (x + sw > W - 8) x = Math.max(8, r.left - sw - 4);
-      let y = r.top; if (y + sh > H - 8) y = Math.max(8, H - sh - 8);
+      let x = r.right - origin.left + 4; if (x + sw > W - 8) x = Math.max(8, r.left - origin.left - sw - 4);
+      let y = r.top - origin.top; if (y + sh > H - 8) y = Math.max(8, H - sh - 8);
       ctxSub.style.left = x + "px";
       ctxSub.style.top = y + "px";
     });
@@ -1948,6 +1983,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   function ctxHead(label) { const d = document.createElement("div"); d.className = "ctx-head"; d.textContent = label; return d; }
   function placeCtx(cx, cy) {
     ctxMenu.hidden = false;
+    const origin = viewportOrigin();
+    cx -= origin.left; cy -= origin.top;
     const mw = ctxMenu.offsetWidth, mh = ctxMenu.offsetHeight;
     let x = cx + 2, y = cy + 2;
     if (x + mw > W - 8) x = Math.max(8, cx - mw - 2);
@@ -2101,9 +2138,9 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   function unhide(id) { hidden.delete(id); updateHiddenUI(); render({ fit: true }); }
   function showAllHidden() { hidden.clear(); updateHiddenUI(); render({ fit: true }); }
 
-  const hiddenSection = document.getElementById("hidden-section");
-  const hiddenCountEl = document.getElementById("hidden-count");
-  const hiddenListEl  = document.getElementById("hidden-list");
+  const hiddenSection = byId("hidden-section");
+  const hiddenCountEl = byId("hidden-count");
+  const hiddenListEl  = byId("hidden-list");
 
   function pruneStalePins() {
     /* M1: a hidden node's pin is stale — drop it so it can't resurface at a
@@ -2148,11 +2185,11 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   bindControl("#btn-show-all", "click", showAllHidden);
 
   svg.on("contextmenu.systemGraph", ev => { ev.preventDefault(); closeCtx(); });
-  listen(window, "click", closeCtx);
-  listen(window, "keydown", ev => { if (ev.key === "Escape") closeCtx(); });
+  listen(inputTarget, "click", closeCtx);
+  listen(inputTarget, "keydown", ev => { if (ev.key === "Escape") closeCtx(); });
 
   /* --------------------------------- TOOLTIP ------------------------------- */
-  const tooltip = d3.select("#tooltip");
+  const tooltip = d3.select(byId("tooltip"));
   function onHover(ev, d) {
     const color = KIND_COLOR[d.kind] || "#fff";
     const rows = [];
@@ -2191,9 +2228,11 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   function moveTooltip(ev) {
     const pad = 18, tw = tooltip.node().offsetWidth, th = tooltip.node().offsetHeight;
-    let x = ev.clientX + pad, y = ev.clientY + pad;
-    if (x + tw > W - 10) x = ev.clientX - tw - pad;
-    if (y + th > H - 10) y = ev.clientY - th - pad;
+    const origin = viewportOrigin();
+    const cx = ev.clientX - origin.left, cy = ev.clientY - origin.top;
+    let x = cx + pad, y = cy + pad;
+    if (x + tw > W - 10) x = cx - tw - pad;
+    if (y + th > H - 10) y = cy - th - pad;
     tooltip.style("left", x + "px").style("top", y + "px");
   }
   function onOut(ev, d) { tooltip.classed("show", false); highlight(d, false); }
@@ -2212,12 +2251,12 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
 
   /* --------------------- THEMED MODAL + TOASTS (no natives) ---------------- */
-  const modalOverlay = document.getElementById("modal-overlay");
-  const modalTitle = document.getElementById("modal-title");
-  const modalBody = document.getElementById("modal-body");
-  const modalInput = document.getElementById("modal-input");
-  const modalOk = document.getElementById("modal-ok");
-  const modalCancel = document.getElementById("modal-cancel");
+  const modalOverlay = byId("modal-overlay");
+  const modalTitle = byId("modal-title");
+  const modalBody = byId("modal-body");
+  const modalInput = byId("modal-input");
+  const modalOk = byId("modal-ok");
+  const modalCancel = byId("modal-cancel");
   let modalResolve = null;
 
   function openModal({ title, body, input = false, value = "", okText = "ok", danger = false }) {
@@ -2252,7 +2291,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   const themedPrompt = (title, value) => openModal({ title, input: true, value, okText: "save" });
   const themedConfirm = (title, body, okText = "delete") => openModal({ title, body, okText, danger: true });
 
-  const toastsEl = document.getElementById("toasts");
+  const toastsEl = byId("toasts");
   function toast(html) {
     if (signal.aborted) return;
     const t = document.createElement("div");
@@ -2264,11 +2303,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
 
   /* ----------------------------- SAVED VIEWS ------------------------------- */
-  const VIEWS_KEY = "catalyst-system-graph:views";
-  function loadViewStore() {
-    try { return JSON.parse(localStorage.getItem(VIEWS_KEY)) || {}; } catch { return {}; }
-  }
-  function saveViewStore(s) { localStorage.setItem(VIEWS_KEY, JSON.stringify(s)); }
+  function loadViewStore() { return readStore("views", viewKey); }
+  function saveViewStore(s) { writeStore("views", viewKey, s); }
 
   function snapshotState() {
     const t = d3.zoomTransform(svg.node());
@@ -2335,7 +2371,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     }
   }
 
-  const viewSelect = document.getElementById("view-select");
+  const viewSelect = byId("view-select");
   function refreshViewSelect(keep) {
     const names = Object.keys(loadViewStore()).sort();
     viewSelect.innerHTML = "";
@@ -2382,8 +2418,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   refreshViewSelect();
 
   /* ------------------------------ FUZZY SEARCH ------------------------------ */
-  const searchInput = document.getElementById("search-input");
-  const searchResults = document.getElementById("search-results");
+  const searchInput = byId("search-input");
+  const searchResults = byId("search-results");
   const SEARCH_POOL = ALL_NODES.map(n => ({
     id: n.id, kind: n.kind,
     name: n.kind === "Repo" ? repoShortName(n) : (n.name || n.id),
@@ -2484,7 +2520,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     if (CLOUDS.length) extra.push(`<b>${CLOUDS.length}</b> cloud`);
     if (VMS.length)    extra.push(`<b>${VMS.length}</b> vm${VMS.length > 1 ? "s" : ""}`);
     if (VOLS.length)   extra.push(`<b>${VOLS.length}</b> volume${VOLS.length > 1 ? "s" : ""}`);
-    d3.select("#subtitle").html(
+    d3.select(byId("subtitle")).html(
       `<b>${repoN}</b> repos → <b>${appN}</b> apps → <b>${dbN}</b> databases`
       + (extra.length ? " · " + extra.join(" · ") : "")
       + ` · <b>${edgeN}</b> edges · dual GitOps`
@@ -2493,7 +2529,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
 
   /* legend rows for the new kinds only appear when the data carries them */
   (function legendKinds() {
-    const show = (id, on) => { const el = document.getElementById(id); if (el) el.hidden = !on; };
+    const show = (id, on) => { const el = byId(id); if (el) el.hidden = !on; };
     show("legend-cloud", CLOUDS.length > 0);
     show("legend-vm", VMS.length > 0);
     show("legend-vol", VOLS.length > 0);
@@ -2501,11 +2537,17 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   })();
 
   /* ------------------------------- RESIZE ---------------------------------- */
-  listen(window, "resize", () => {
-    W = window.innerWidth; H = window.innerHeight;
+  function resize() {
+    const w = mount ? mount.clientWidth : window.innerWidth;
+    const h = mount ? mount.clientHeight : window.innerHeight;
+    if (signal.aborted || !w || !h || (mount && W === w && H === h)) return;
+    W = w; H = h;
     svg.attr("viewBox", [0, 0, W, H]);
     zoomToFit(300);
-  });
+    panelPos.forEach((p, id) => placePanel(id, p.x, p.y));
+  }
+  const resizeObserver = mount && typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+
 
   /* ------------------------- SVG / PNG EXPORT -------------------------------
      "Download SVG" serializes the live graph into a fully standalone file:
@@ -2756,8 +2798,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
      clickable: navigate/focus the node AND reselect it in the sidebar. The rail
      owns the right edge; the controls panel slides left while it is open (no
      overlap), and `.chrome` keeps it hidden in clean-screenshot mode. -------- */
-  const detailsEl = document.getElementById("details");
-  const detailsBody = document.getElementById("details-body");
+  const detailsEl = byId("details");
+  const detailsBody = byId("details-body");
   let selectedDetailsId = null;
 
   function updateDetailsSelection() {
@@ -3002,7 +3044,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     requestLogs(id);              // lazy event/log tail — sets a loading stub first
     detailsBody.innerHTML = buildDetailsHtml(n);
     detailsEl.hidden = false;
-    document.body.classList.add("details-open");
+    modeRoot.classList.add("details-open");
     detailsEl.scrollTop = 0;
     updateDetailsSelection();
     scheduleHashUpdate();
@@ -3012,7 +3054,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     detailsEl.hidden = true;
     selectedDetailsId = null;
     detailsMode = null;
-    document.body.classList.remove("details-open");
+    modeRoot.classList.remove("details-open");
     clearBlast();                 // closing the rail also clears a blast radius
     updateDetailsSelection();
     scheduleHashUpdate();
@@ -3035,7 +3077,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       enterBlast(imp.getAttribute("data-impact"));
       return;
     }
-    if (ev.target.closest("#dt-blast-clear")) {
+    if (ev.target.closest(shell.selector("#dt-blast-clear"))) {
       ev.stopPropagation();
       const root = selectedDetailsId;
       clearBlast();
@@ -3049,7 +3091,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     openDetails(id);
     gotoNode(id);
   });
-  listen(document.getElementById("details-close"), "click", ev => {
+  listen(byId("details-close"), "click", ev => {
     ev.stopPropagation();
     closeDetails();
   });
@@ -3057,7 +3099,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   /* close on Escape — capture phase so an open ctx menu wins the first press
      (the bubble-phase listener closes it); the next Escape closes the rail.
      The modal swallows its own Escape. */
-  listen(window, "keydown", ev => {
+  listen(inputTarget, "keydown", ev => {
     if (ev.key !== "Escape") return;
     if (!modalOverlay.hidden || !ctxMenu.hidden || !ctxSub.hidden) return;
     if (!searchResults.hidden && document.activeElement === searchInput) return;
@@ -3066,9 +3108,9 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }, true);
   /* click-away: empty canvas / background closes it; clicks inside the details
      rail, controls, search, menus or modal keep it open (node clicks reopen). */
-  listen(window, "click", ev => {
+  listen(inputTarget, "click", ev => {
     if (detailsEl.hidden) return;
-    if (ev.target.closest("#details, #controls, #search, #legend, #talkers, #tour, .ctx-menu, .modal-overlay, #view-tabs")) return;
+    if (ev.target.closest(shell.selector("#details, #controls, #search, #legend, #talkers, #tour, .ctx-menu, .modal-overlay, #view-tabs"))) return;
     closeDetails();
   });
 
@@ -3078,17 +3120,17 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
      coverage bar + missing examples) and the source CRDs/GVRs the graph is
      derived from. Defensive against a missing endpoint (static snapshot /
      backend down) with a themed empty state + retry. ------------------------ */
-  const docsView = document.getElementById("docs-view");
-  const docsContent = document.getElementById("docs-content");
-  const docsMeta = document.getElementById("docs-meta");
-  const tabGraph = document.getElementById("tab-graph");
-  const tabDocs = document.getElementById("tab-docs");
+  const docsView = byId("docs-view");
+  const docsContent = byId("docs-content");
+  const docsMeta = byId("docs-meta");
+  const tabGraph = byId("tab-graph");
+  const tabDocs = byId("tab-docs");
   let docsRequested = false;
   let lastSchema = null;   // retained for the AI-prompt export
 
   function setActiveView(view) {
     const docs = view === "docs";
-    document.body.classList.toggle("docs", docs);
+    modeRoot.classList.toggle("docs", docs);
     docsView.hidden = !docs;
     tabGraph.classList.toggle("active", !docs);
     tabDocs.classList.toggle("active", docs);
@@ -3102,9 +3144,13 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   listen(tabDocs, "click", ev => { ev.stopPropagation(); setActiveView("docs"); });
 
   async function loadSchema() {
+    if (!apiDirectory) {
+      docsContent.textContent = "Schema data is unavailable for this graph.";
+      return;
+    }
     docsContent.innerHTML = `<div class="docs-empty">loading schema…</div>`;
     try {
-      const r = await fetch(apiUrl("schema"), { headers: { Accept: "application/json" }, signal });
+      const r = await requestData("schema");
       if (!r.ok) throw new Error("HTTP " + r.status);
       const schema = await r.json();
       if (signal.aborted) return;
@@ -3123,8 +3169,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       `<div class="docs-empty">schema endpoint <b>not available</b><br/>`
       + `GET /api/schema — ${escHtml((err && err.message) || "offline")}<br/>`
       + `serve the demo through the system-graph server to load the live annotation contract.`
-      + `<br/><button class="btn" id="docs-retry">↻ retry</button></div>`;
-    const b = document.getElementById("docs-retry");
+      + `<br/><button class="btn" id="${shell.id("docs-retry")}">↻ retry</button></div>`;
+    const b = byId("docs-retry");
     if (b) b.addEventListener("click", ev => { ev.stopPropagation(); loadSchema(); });
   }
 
@@ -3202,7 +3248,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       + "\n\n--- LIVE COVERAGE REPORT (GET /api/schema) ---\n\n```json\n" + stats + "\n```\n";
   }
   function flashBtn(id, msg) {
-    const b = document.getElementById(id);
+    const b = byId(id);
     if (signal.aborted || !b) return;
     const o = b.textContent; b.textContent = msg;
     delay(() => { b.textContent = o; }, 1500);
@@ -3226,8 +3272,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     URL.revokeObjectURL(a.href);
     flashBtn("btn-download-prompt", "✓ saved");
   }
-  listen(document.getElementById("btn-export-prompt"), "click", exportPromptCopy);
-  listen(document.getElementById("btn-download-prompt"), "click", exportPromptDownload);
+  listen(byId("btn-export-prompt"), "click", exportPromptCopy);
+  listen(byId("btn-download-prompt"), "click", exportPromptDownload);
 
   function renderSchema(schema) {
     const annos = Array.isArray(schema.annotations) ? schema.annotations : [];
@@ -3277,8 +3323,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
      when the data actually carries attrs.flows; click focuses the source node
      and opens its details (live peers section carries the rest). ------------ */
   (function buildTalkersPanel() {
-    const panel = document.getElementById("talkers");
-    const list = document.getElementById("talkers-list");
+    const panel = byId("talkers");
+    const list = byId("talkers-list");
     if (!panel || !list) return;
     if (!FLOW_EDGES.length) { panel.hidden = true; return; }
     const top = FLOW_EDGES.slice().sort((a, b) => flowsOf(b) - flowsOf(a)).slice(0, 10);
@@ -3401,7 +3447,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   function applyIncidentClasses() {
     const on = incidentMode && statsAvailable === true;
-    document.body.classList.toggle("incident", on);
+    modeRoot.classList.toggle("incident", on);
     if (!on) {
       gNodes.selectAll(".node").classed("incident-faded", false).classed("incident-core", false);
       gLinks.selectAll(".link").classed("incident-faded", false);
@@ -3425,7 +3471,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     gClusters.selectAll(".cluster").classed("incident-dim", true);
   }
   function syncIncidentToggle() {
-    const c = document.getElementById("chk-incident");
+    const c = byId("chk-incident");
     if (c) c.checked = incidentMode;
   }
   bindControl("#chk-incident", "change", function () {
@@ -3436,7 +3482,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   });
 
   function updateLiveMeta() {
-    const el = document.getElementById("live-meta");
+    const el = byId("live-meta");
     if (!el || !statsData) return;
     const vals = Object.values(statsData.nodes || {}).filter(Boolean);
     const alerts = vals.reduce((a, s) => a + (s.alerts || 0), 0);
@@ -3455,14 +3501,14 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     statsData = null;
     incidentMode = false;
     syncIncidentToggle();
-    const sec = document.getElementById("live-section");
+    const sec = byId("live-section");
     if (sec) sec.hidden = true;
     gNodes.selectAll("g.status").remove();
     applyIncidentClasses();
   }
   async function pollStats() {
     try {
-      const r = await fetch(apiUrl("stats"), { headers: { Accept: "application/json" }, signal });
+      const r = await requestData("stats");
       if (signal.aborted) return;
       if (r.status === 404) { disableStats(); return; }      // endpoint not there: feature off
       if (!r.ok) throw new Error("HTTP " + r.status);
@@ -3472,7 +3518,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       statsData = data;
       if (statsAvailable !== true) {
         statsAvailable = true;
-        const sec = document.getElementById("live-section");
+        const sec = byId("live-section");
         if (sec) sec.hidden = false;
         syncIncidentToggle();
       }
@@ -3486,7 +3532,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     }
   }
   function startStatsPolling() {
-    if (statsAvailable === false || statsTimer) return;
+    if (!apiDirectory || statsAvailable === false || statsTimer) return;
     pollStats();
     statsTimer = setInterval(pollStats, STATS_INTERVAL);
   }
@@ -3555,7 +3601,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     const out = [];
     out.push(`<div class="dt-name"><span class="dt-kind-dot" style="background:#f87171;box-shadow:0 0 10px #f87171"></span>⚡ blast radius</div>`);
     out.push(`<div class="dt-id">if <b>${escHtml(n.name || n.id)}</b> dies…</div>`);
-    out.push(`<button class="dt-impact clear" id="dt-blast-clear">✕ clear blast radius</button>`);
+    out.push(`<button class="dt-impact clear" id="${shell.id("dt-blast-clear")}">✕ clear blast radius</button>`);
     const byHop = new Map();
     level.forEach((hop, id) => {
       if (!byHop.has(hop)) byHop.set(hop, []);
@@ -3586,7 +3632,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     detailsMode = "impact";
     detailsBody.innerHTML = buildImpactHtml(n, blastInfo.level);
     detailsEl.hidden = false;
-    document.body.classList.add("details-open");
+    modeRoot.classList.add("details-open");
     detailsEl.scrollTop = 0;
     updateDetailsSelection();
     applyBlastClasses();
@@ -3628,7 +3674,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     } catch { return null; }
   }
   function scheduleHashUpdate() {
-    if (signal.aborted || applyingHash) return;
+    if (mount || signal.aborted || applyingHash) return;
     cancelDelay(hashTimer);
     hashTimer = delay(() => {
       try { history.replaceState(null, "", encodeHashState(currentHashState())); }
@@ -3645,11 +3691,14 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     }
     scheduleHashUpdate();
   }
-  listen(window, "hashchange", () => {
+  if (!mount) listen(window, "hashchange", () => {
     const s = decodeHashState(location.hash);
     if (s) applyHashState(s);
   });
-  bindControl("#btn-copy-link", "click", async () => {
+  const copyLink = byId("btn-copy-link");
+  const initialCopyLinkHidden = copyLink?.hidden;
+  if (mount && copyLink) copyLink.hidden = true;
+  if (!mount) bindControl("#btn-copy-link", "click", async () => {
     const url = location.origin + location.pathname + location.search
       + encodeHashState(currentHashState());
     try {
@@ -3708,13 +3757,13 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   let exposureOn = false;
 
   function syncExposureToggle() {
-    const c = document.getElementById("chk-exposure");
+    const c = byId("chk-exposure");
     if (c) c.checked = exposureOn;
   }
   function applyExposureClasses() {
     const on = exposureOn && EXPOSURE_ANY;
-    document.body.classList.toggle("exposure", on);
-    const leg = document.getElementById("legend-exposure");
+    modeRoot.classList.toggle("exposure", on);
+    const leg = byId("legend-exposure");
     if (leg) leg.hidden = !on;
     gNodes.selectAll(".node").each(function (d) {
       const g = d3.select(this);
@@ -3742,14 +3791,14 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   (function injectExposureUI() {
     if (!EXPOSURE_ANY) return;      // data contract absent — feature invisible
-    const ref = document.querySelector('#controls input[data-edge="owns-db"]');
+    const ref = query('#controls input[data-edge="owns-db"]');
     const edgeSection = ref && ref.closest(".panel-section");
     if (edgeSection) {
       const sec = document.createElement("div");
       sec.className = "panel-section";
       sec.innerHTML = `<div class="panel-label">overlays</div>`
         + `<label class="toggle" title="color App cards by exposure tier — public (internet-reachable) / sso (auth-gated) / lan / internal">`
-        + `<input type="checkbox" id="chk-exposure" />`
+        + `<input type="checkbox" id="${shell.id("chk-exposure")}" />`
         + `<span class="swatch sw-exposure"></span>exposure tiers</label>`;
       edgeSection.parentNode.insertBefore(sec, edgeSection.nextSibling);
       injectedElements.add(sec);
@@ -3760,10 +3809,10 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
           : "exposure overlay <b>off</b>");
       });
     }
-    const legend = document.getElementById("legend");
+    const legend = byId("legend");
     if (legend) {
       const d = document.createElement("div");
-      d.id = "legend-exposure";
+      d.id = shell.id("legend-exposure");
       d.hidden = true;
       d.innerHTML = `<div class="panel-label exp-label">exposure tiers</div>`
         + EXPOSURE_TIERS.map(t =>
@@ -3782,17 +3831,16 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
      of the SVG, so it can never pan the canvas; a panel that was never moved
      keeps ALL default CSS behavior (details-rail slide-aside, clean-screenshot
      hiding — opacity-based, so moved panels still hide too). */
-  const PANEL_KEY = "catalyst-system-graph:panels";
   const PANEL_IDS = ["controls", "legend", "talkers"];
   const panelPos = new Map();      // panel id -> {x,y} viewport px (top-left)
 
   function loadPanelStore() {
-    try { return JSON.parse(localStorage.getItem(PANEL_KEY)) || {}; } catch { return {}; }
+    return readStore("panels", panelKey);
   }
   function savePanelStore() {
     const o = {};
     panelPos.forEach((p, id) => { o[id] = p; });
-    try { localStorage.setItem(PANEL_KEY, JSON.stringify(o)); } catch { /* storage off */ }
+    writeStore("panels", panelKey, o);
   }
   function panelPosSnapshot() {
     const o = {};
@@ -3806,7 +3854,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     return { x, y };
   }
   function placePanel(id, x, y) {
-    const el = document.getElementById(id);
+    const el = byId(id);
     if (!el) return;
     const p = clampPanel(el, x, y);
     panelPos.set(id, p);
@@ -3817,7 +3865,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     el.classList.add("panel-moved");
   }
   function unplacePanel(id) {
-    const el = document.getElementById(id);
+    const el = byId(id);
     if (!el) return;
     el.style.left = el.style.top = el.style.right = el.style.bottom = "";
     el.classList.remove("panel-moved");
@@ -3825,7 +3873,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   function resetPanelPositions({ quiet = false } = {}) {
     PANEL_IDS.forEach(unplacePanel);
-    try { localStorage.removeItem(PANEL_KEY); } catch { /* storage off */ }
+    if (panelKey) { try { localStorage.removeItem(panelKey); } catch { /* storage off */ } }
+    else memory.delete("panels");
     if (!quiet) toast("panel positions <b>reset</b>");
   }
   function applyPanelPositions(o) {
@@ -3839,7 +3888,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   (function wirePanelDrag() {
     PANEL_IDS.forEach(id => {
-      const el = document.getElementById(id);
+      const el = byId(id);
       const handle = el && el.querySelector(".drag-handle");
       if (!handle) return;
       listen(handle, "pointerdown", ev => {
@@ -3849,13 +3898,16 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
         const r = el.getBoundingClientRect();
         const offX = ev.clientX - r.left, offY = ev.clientY - r.top;
         try { handle.setPointerCapture(ev.pointerId); } catch { /* old browser */ }
-        document.body.classList.add("panel-dragging");
-        const move = mv => placePanel(id, mv.clientX - offX, mv.clientY - offY);
+        modeRoot.classList.add("panel-dragging");
+        const move = mv => {
+          const origin = viewportOrigin();
+          placePanel(id, mv.clientX - origin.left - offX, mv.clientY - origin.top - offY);
+        };
         const up = () => {
           handle.removeEventListener("pointermove", move);
           handle.removeEventListener("pointerup", up);
           handle.removeEventListener("pointercancel", up);
-          document.body.classList.remove("panel-dragging");
+          modeRoot.classList.remove("panel-dragging");
           savePanelStore();
           scheduleHashUpdate();     // panel spots travel with the deep link
         };
@@ -3865,16 +3917,14 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       });
       listen(handle, "click", ev => ev.stopPropagation());
     });
-    const resetBtn = document.getElementById("btn-reset-panels");
+    const resetBtn = byId("btn-reset-panels");
     if (resetBtn) listen(resetBtn, "click", ev => {
       ev.stopPropagation();
       resetPanelPositions();
       scheduleHashUpdate();
     });
     applyPanelPositions(loadPanelStore());   // restore persisted spots
-    listen(window, "resize", () => { // re-clamp on viewport reshape
-      panelPos.forEach((p, id) => placePanel(id, p.x, p.y));
-    });
+
   })();
 
   /* =================== TOUR / PRESENTATION MODE (TALOS-gsgh.26) ==============
@@ -3884,10 +3934,10 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
      default sequence: full-system overview → the biggest app clusters → the
      GitOps hub → the busiest hubble conversation. Pre-tour state is
      snapshotted and restored on exit when steps mutate state. */
-  const tourEl = document.getElementById("tour");
-  const tourCaptionEl = document.getElementById("tour-caption");
-  const tourSubEl = document.getElementById("tour-sub");
-  const tourStepEl = document.getElementById("tour-step");
+  const tourEl = byId("tour");
+  const tourCaptionEl = byId("tour-caption");
+  const tourSubEl = byId("tour-sub");
+  const tourStepEl = byId("tour-step");
   const TOUR_DWELL = 5000;
   let tourState = null;            // { steps, i, playing, timer, before }
 
@@ -3959,7 +4009,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     tourSubEl.textContent = st.sub || "";
     tourStepEl.textContent = `${tourState.i + 1} / ${tourState.steps.length}`
       + (tourState.playing ? " · auto" : "");
-    document.getElementById("tour-play").textContent = tourState.playing ? "⏸" : "▶";
+    byId("tour-play").textContent = tourState.playing ? "⏸" : "▶";
   }
   function tourSchedule() {
     if (!tourState) return;
@@ -3996,7 +4046,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       before: steps.some(s => s.mutates) ? snapshotState() : null
     };
     tourEl.hidden = false;
-    document.body.classList.add("touring");
+    modeRoot.classList.add("touring");
     tourGo(0);
     toast(`<b>tour</b> — ${steps.length} stops · ‹ › to step · Esc exits`);
   }
@@ -4006,12 +4056,12 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     const before = tourState.before;
     tourState = null;
     tourEl.hidden = true;
-    document.body.classList.remove("touring");
+    modeRoot.classList.remove("touring");
     if (before) applyState(before); else zoomToFit(700);
   }
   (function wireTour() {
     const on = (id, fn) => {
-      const el = document.getElementById(id);
+      const el = byId(id);
       if (el) listen(el, "click", ev => { ev.stopPropagation(); fn(); });
     };
     on("btn-tour", startTour);
@@ -4047,13 +4097,13 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     return Math.round(sec / 86400) + "d";
   }
   function requestLogs(id) {
-    if (logsAvailable === false) return;
+    if (!apiDirectory || logsAvailable === false) return;
     const n = NODE_BY_ID.get(id);
     if (!n || !logsRelevant(n)) return;
     const c = logsCache.get(id);
     if (c && (c.loading || Date.now() - c.at < LOGS_TTL)) return;
     logsCache.set(id, { loading: true });
-    fetch(apiUrl("logs?node=" + encodeURIComponent(id)), { headers: { Accept: "application/json" }, signal })
+    requestData("logs?node=" + encodeURIComponent(id))
       .then(r => {
         if (signal.aborted) return null;
         if (r.status === 404) {      // endpoint not there: feature off for good
@@ -4117,14 +4167,17 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }, true);
 
   /* -------------------------------- BOOT ----------------------------------- */
-  const bootHashState = decodeHashState(location.hash);
+  const bootHashState = mount ? null : decodeHashState(location.hash);
   if (bootHashState) applyHashState(bootHashState);
   else render({ fit: true });
+  if (resizeObserver) resizeObserver.observe(mount);
+  else listen(window, "resize", resize);
   startStatsPolling();            // lazy live-status layer; 404 hides the feature
 
   function destroy() {
     if (signal.aborted) return;
     lifetime.abort();
+    resizeObserver?.disconnect();
     stopStatsPolling();
     for (const timer of timeouts) clearTimeout(timer);
     timeouts.clear();
@@ -4140,7 +4193,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     svg.interrupt().on(".zoom", null).on(".systemGraph", null);
     root.selectAll("*").interrupt();
     svg.property("__zoom", null).property("__zooming", null)
-      .attr("viewBox", initialViewBox).attr("style", initialSvgStyle);
+      .attr("viewBox", initialViewBox).attr("style", initialSvgStyle).attr("tabindex", initialTabIndex);
     root.remove();
     defs.remove();
     for (const element of injectedElements) element.remove();
@@ -4157,16 +4210,18 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     tourState = null;
     hiddenSection.hidden = true;
     for (const id of ["live-section", "talkers"]) {
-      const panel = document.getElementById(id);
+      const panel = byId(id);
       if (panel) panel.hidden = true;
     }
     for (const element of [detailsBody, docsContent, searchResults, toastsEl, hiddenListEl,
-      document.getElementById("talkers-list")]) element?.replaceChildren();
+      byId("talkers-list")]) element?.replaceChildren();
     for (const [input, checked, indeterminate] of initialCheckboxes) {
       input.checked = checked;
       input.indeterminate = indeterminate;
     }
-    for (const mode of bodyModes) document.body.classList.toggle(mode, initialBodyModes.includes(mode));
+    for (const mode of bodyModes) modeRoot.classList.toggle(mode, initialBodyModes.includes(mode));
+    if (mount && copyLink) copyLink.hidden = initialCopyLinkHidden;
+    shell.restore();
   }
 
   return {
