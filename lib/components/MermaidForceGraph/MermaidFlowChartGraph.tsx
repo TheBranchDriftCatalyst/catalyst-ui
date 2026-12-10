@@ -1,10 +1,11 @@
 /**
  * MermaidFlowChartGraph Component
- * Converts Mermaid flowchart syntax to interactive ForceGraph
+ * Converts Mermaid flowchart syntax to an interactive graph
  */
 
 import React, { useEffect, useMemo, useState } from "react";
-import { ForceGraph } from "../ForceGraph";
+import { InteractiveGraph } from "../InteractiveGraph";
+import { linkTopology } from "../../graph/topology";
 import type { ForceGraphProps } from "../ForceGraph/types";
 import { MermaidFlowChartGraphConfigurator, type ConfiguratorOptions } from "../../utils/mermaid";
 import type { GraphConfig } from "../ForceGraph/config/types";
@@ -115,11 +116,20 @@ export const MermaidFlowChartGraph: React.FC<MermaidFlowChartGraphProps> = ({
 
     try {
       const configurator = new MermaidFlowChartGraphConfigurator(mermaidText, configuratorOptions);
-      return { config: configurator.generateConfig(), data: configurator.generateData() };
+      return { config: configurator.generateConfig(), topology: configurator.generateTopology() };
     } catch (error) {
       return { error: error instanceof Error ? error.message : "Failed to parse Mermaid diagram" };
     }
   }, [mermaidText, configuratorOptions]);
+
+  const usesCustomRenderer = Boolean(renderGraph);
+  const linkedData = useMemo(
+    () =>
+      usesCustomRenderer && graph?.topology
+        ? (linkTopology(graph.topology) as ForceGraphProps["data"])
+        : undefined,
+    [graph, usesCustomRenderer]
+  );
 
   if (filename && !result) {
     return (
@@ -159,8 +169,11 @@ export const MermaidFlowChartGraph: React.FC<MermaidFlowChartGraphProps> = ({
     );
   }
 
-  const props = { ...graph, ...forceGraphProps };
-  return renderGraph ? renderGraph(props) : <ForceGraph {...props} />;
+  const props = { config: graph.config, ...forceGraphProps };
+  if (renderGraph && linkedData) {
+    return renderGraph({ ...props, data: linkedData });
+  }
+  return <InteractiveGraph {...props} topology={graph.topology} />;
 };
 
 export default MermaidFlowChartGraph;

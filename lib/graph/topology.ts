@@ -17,3 +17,15 @@ export interface GraphTopology {
   nodes: Record<string, TopologyNode>;
   edges: TopologyEdge[];
 }
+
+/** Add endpoint objects for layouts and renderers that use D3 link data. */
+export function linkTopology({ nodes, edges }: GraphTopology) {
+  return {
+    nodes,
+    edges: edges.map(edge => ({
+      ...edge,
+      source: nodes[edge.src],
+      target: nodes[edge.dst],
+    })),
+  };
+}

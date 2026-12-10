@@ -50,7 +50,7 @@ import type {
   EdgeTypeConfig,
 } from "../../components/ForceGraph/config/types";
 import type { GraphData } from "../../components/ForceGraph/types";
-import type { GraphTopology } from "../../graph/topology";
+import { linkTopology, type GraphTopology } from "../../graph/topology";
 import type { ParsedMermaid, NodeShape, EdgeType } from "./types";
 import { parseFlowchart } from "./flowchartParser";
 
@@ -441,17 +441,9 @@ export class MermaidFlowChartGraphConfigurator {
    * ```
    */
   generateData(): GraphData {
-    const topology = this.generateTopology();
     // The legacy public contract declares Docker kinds, but Mermaid has always
     // supplied diagram kinds through its per-diagram config.
-    const nodes = topology.nodes as GraphData["nodes"];
-    const edges = topology.edges.map(edge => ({
-      ...edge,
-      kind: edge.kind as GraphData["edges"][number]["kind"],
-      source: nodes[edge.src],
-      target: nodes[edge.dst],
-    }));
-    return { nodes, edges };
+    return linkTopology(this.generateTopology()) as GraphData;
   }
 
   /** Convert diagram kinds and labels to topology without D3 node references. */

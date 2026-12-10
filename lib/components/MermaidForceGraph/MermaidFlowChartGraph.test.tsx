@@ -2,21 +2,21 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MermaidFlowChartGraph, type MermaidGraphRenderProps } from "./MermaidFlowChartGraph";
 
-const legacyRenderer = vi.hoisted(() => vi.fn());
-vi.mock("../ForceGraph", () => ({
-  ForceGraph: (props: MermaidGraphRenderProps) => {
-    legacyRenderer(props);
-    return <div>{props.data.nodes.A?.name}</div>;
+const interactiveRenderer = vi.hoisted(() => vi.fn());
+vi.mock("../InteractiveGraph", () => ({
+  InteractiveGraph: (props: import("../InteractiveGraph").InteractiveGraphProps) => {
+    interactiveRenderer(props);
+    return <div>{props.topology.nodes.A?.name}</div>;
   },
 }));
 
 afterEach(() => {
-  legacyRenderer.mockClear();
+  interactiveRenderer.mockClear();
   vi.unstubAllGlobals();
 });
 
 describe("MermaidFlowChartGraph", () => {
-  it("renders inline Mermaid through ForceGraph by default and clears removed input", () => {
+  it("renders inline Mermaid through InteractiveGraph by default and clears removed input", () => {
     const fetchFile = vi.fn();
     vi.stubGlobal("fetch", fetchFile);
     const { rerender } = render(
@@ -24,6 +24,16 @@ describe("MermaidFlowChartGraph", () => {
     );
 
     expect(screen.getByText("Source")).toBeInTheDocument();
+    expect(interactiveRenderer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        topology: expect.objectContaining({
+          edges: [expect.objectContaining({ src: "A", dst: "B" })],
+        }),
+      })
+    );
+    const [edge] = interactiveRenderer.mock.lastCall?.[0].topology.edges ?? [];
+    expect(edge).not.toHaveProperty("source");
+    expect(edge).not.toHaveProperty("target");
     expect(fetchFile).not.toHaveBeenCalled();
 
     rerender(<MermaidFlowChartGraph />);
@@ -48,7 +58,7 @@ describe("MermaidFlowChartGraph", () => {
     );
 
     expect(screen.getByText("Decision")).toBeInTheDocument();
-    expect(legacyRenderer).not.toHaveBeenCalled();
+    expect(interactiveRenderer).not.toHaveBeenCalled();
     expect(renderGraph).toHaveBeenCalledWith(
       expect.objectContaining({
         storageKey: "workflow-v1",
