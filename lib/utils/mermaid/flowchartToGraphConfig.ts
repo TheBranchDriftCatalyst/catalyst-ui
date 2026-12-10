@@ -49,7 +49,8 @@ import type {
   NodeTypeConfig,
   EdgeTypeConfig,
 } from "../../components/ForceGraph/config/types";
-import type { GraphData, NodeData, EdgeData } from "../../components/ForceGraph/types";
+import type { GraphData } from "../../components/ForceGraph/types";
+import type { GraphTopology } from "../../graph/topology";
 import type { ParsedMermaid, NodeShape, EdgeType } from "./types";
 import { parseFlowchart } from "./flowchartParser";
 
@@ -440,8 +441,22 @@ export class MermaidFlowChartGraphConfigurator {
    * ```
    */
   generateData(): GraphData {
-    const nodes: Record<string, NodeData> = {};
-    const edges: EdgeData[] = [];
+    const topology = this.generateTopology();
+    // The legacy public contract declares Docker kinds, but Mermaid has always
+    // supplied diagram kinds through its per-diagram config.
+    const nodes = topology.nodes as GraphData["nodes"];
+    const edges = topology.edges.map(edge => ({
+      ...edge,
+      kind: edge.kind as GraphData["edges"][number]["kind"],
+      source: nodes[edge.src],
+      target: nodes[edge.dst],
+    }));
+    return { nodes, edges };
+  }
+
+  /** Convert diagram kinds and labels to topology without D3 node references. */
+  generateTopology(): GraphTopology {
+    const { nodes, edges }: GraphTopology = { nodes: {}, edges: [] };
 
     // Build nodes
     for (const parsedNode of this.parsed.nodes) {
@@ -449,7 +464,7 @@ export class MermaidFlowChartGraphConfigurator {
 
       nodes[parsedNode.id] = {
         id: parsedNode.id,
-        kind: kind as any, // Dynamic kind from Mermaid parsing
+        kind,
         name: parsedNode.label,
         attributes: {
           shape: parsedNode.shape,
@@ -468,13 +483,11 @@ export class MermaidFlowChartGraphConfigurator {
       edges.push({
         src: parsedEdge.src,
         dst: parsedEdge.dst,
-        kind: kind as any, // Dynamic kind from Mermaid parsing
+        kind,
         attributes: {
           ...(parsedEdge.label && { label: parsedEdge.label }),
           bidirectional: parsedEdge.bidirectional,
         },
-        source: nodes[parsedEdge.src],
-        target: nodes[parsedEdge.dst],
       });
     }
 

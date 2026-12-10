@@ -19,13 +19,15 @@ describe("Mermaid stories", () => {
     ["With Custom Colors", WithCustomColors, 4, 3],
   ] as const)("%s imports every node and edge", (_name, story, nodeCount, edgeCount) => {
     const { mermaidText = "", configuratorOptions } = story.args ?? {};
-    const { nodes, edges } = new MermaidFlowChartGraphConfigurator(
-      mermaidText,
-      configuratorOptions
-    ).generateData();
+    const configurator = new MermaidFlowChartGraphConfigurator(mermaidText, configuratorOptions);
+    const { nodes, edges } = configurator.generateData();
+    const topology = configurator.generateTopology();
 
     expect(Object.keys(nodes)).toHaveLength(nodeCount);
     expect(edges).toHaveLength(edgeCount);
+    expect(topology.nodes).toEqual(nodes);
+    expect(topology.edges).toEqual(edges.map(({ source, target, ...edge }) => edge));
+    expect(topology.edges.every(edge => !("source" in edge) && !("target" in edge))).toBe(true);
     for (const { src, dst, source, target } of edges) {
       expect(source).toBe(nodes[src]);
       expect(target).toBe(nodes[dst]);
