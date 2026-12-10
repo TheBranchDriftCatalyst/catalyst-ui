@@ -2028,7 +2028,7 @@ export function createSystemGraphEngine(
   }
 
   /* ----------------------------- SAVED VIEWS ------------------------------- */
-  const VIEWS_KEY = "catalyst-system-graph:views";
+  const VIEWS_KEY = options.storageKey ?? "catalyst-system-graph:views";
   function loadViewStore() {
     try {
       return JSON.parse(localStorage.getItem(VIEWS_KEY)) || {};

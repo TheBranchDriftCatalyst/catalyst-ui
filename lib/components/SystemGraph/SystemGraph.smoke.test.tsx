@@ -79,6 +79,42 @@ describe("SystemGraph engine (ported)", () => {
     eb.destroy();
   });
 
+  it("saves and restores views only under the instance's storage key", async () => {
+    const first = mount();
+    const second = mount();
+    const firstKey = "system-graph:test:first";
+    const secondKey = "system-graph:test:second";
+    buildTemplate(first);
+    buildTemplate(second);
+    const firstOptions = { data: clusterGraphFixture, storageKey: firstKey };
+    let firstEngine = createSystemGraphEngine(first, firstOptions);
+    const secondEngine = createSystemGraphEngine(second, {
+      data: clusterGraphFixture,
+      storageKey: secondKey,
+    });
+
+    try {
+      first.querySelector<HTMLButtonElement>("#btn-view-save")!.click();
+      first.querySelector<HTMLInputElement>("#modal-input")!.value = "First view";
+      first.querySelector<HTMLButtonElement>("#modal-ok")!.click();
+      await Promise.resolve();
+
+      expect(JSON.parse(localStorage.getItem(firstKey) ?? "{}")).toHaveProperty("First view");
+      expect(localStorage.getItem(secondKey)).toBeNull();
+
+      firstEngine.destroy();
+      buildTemplate(first);
+      firstEngine = createSystemGraphEngine(first, firstOptions);
+      expect(first.querySelector('.view-select option[value="First view"]')).not.toBeNull();
+      expect(second.querySelector('.view-select option[value="First view"]')).toBeNull();
+    } finally {
+      firstEngine.destroy();
+      secondEngine.destroy();
+      localStorage.removeItem(firstKey);
+      localStorage.removeItem(secondKey);
+    }
+  });
+
   it("re-renders on demand and honors color config overrides", () => {
     const root = mount();
     buildTemplate(root);
