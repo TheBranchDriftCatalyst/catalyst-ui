@@ -18,6 +18,7 @@ export interface SystemGraphRuntimeOptions {
 }
 
 export interface SystemGraphRuntimeHandle {
+  destroy(): void;
   setCoalesce(kind: string, axis: string | null): void;
   setAbsorb(changes: Partial<Record<"db" | "repo" | "vol" | "zone", boolean>>): void;
   setEdge(kind: string, enabled: boolean): void;
@@ -28,6 +29,55 @@ export interface SystemGraphRuntimeHandle {
 /** Mount the renderer once after the host loads its graph data and document shell. */
 export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphRuntimeHandle {
   const { graph, icons, d3, apiBase = "api/" } = options;
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  const timeouts = new Set();
+  const injectedElements = new Set();
+  const controlSelections = [];
+  const activeMouseGestures = new Map();
+  const downloadUrls = new Set();
+  const bodyModes = ["clean", "details-open", "docs", "incident", "exposure", "panel-dragging", "touring"];
+  const initialBodyModes = bodyModes.filter(mode => document.body.classList.contains(mode));
+  const initialCheckboxes = Array.from(document.querySelectorAll('#controls input[type="checkbox"]'))
+    .map(input => [input, input.checked, input.indeterminate]);
+
+  function listen(target, type, listener, capture = false) {
+    target?.addEventListener(type, listener, { capture, signal });
+  }
+
+  function delay(callback, ms) {
+    if (signal.aborted) return;
+    const timer = setTimeout(() => {
+      timeouts.delete(timer);
+      callback();
+    }, ms);
+    timeouts.add(timer);
+    return timer;
+  }
+
+  function cancelDelay(timer) {
+    clearTimeout(timer);
+    timeouts.delete(timer);
+  }
+
+  function bindControl(selector, type, listener) {
+    const selection = d3.selectAll(selector).on(type + ".systemGraph", listener);
+    controlSelections.push(selection);
+  }
+
+  function trackMouseGesture(behavior, namespace) {
+    behavior
+      .on("start.lifetime", event => {
+        if (event.sourceEvent?.type === "mousedown") {
+          activeMouseGestures.set(namespace, event.sourceEvent.view);
+        }
+      })
+      .on("end.lifetime", event => {
+        if (event.sourceEvent?.type === "mouseup") activeMouseGestures.delete(namespace);
+      });
+    return behavior;
+  }
+
   const apiDirectory = new URL(apiBase.endsWith("/") ? apiBase : apiBase + "/", document.baseURI);
   const apiUrl = (path: string) => new URL(path, apiDirectory);
 
@@ -1010,6 +1060,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
 
   /* ------------------------------- SVG SETUP ------------------------------- */
   const svg = d3.select("#graph");
+  const initialViewBox = svg.attr("viewBox");
+  const initialSvgStyle = svg.attr("style");
   let W = window.innerWidth, H = window.innerHeight;
   svg.attr("viewBox", [0, 0, W, H]);
 
@@ -1045,7 +1097,11 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   const gNodes    = root.append("g").attr("class", "nodes");
   const gLinkLabels = root.append("g").attr("class", "link-labels");   // ×N coalesce-status badges
 
-  const zoom = d3.zoom().scaleExtent([0.06, 4]).on("zoom", ev => { root.attr("transform", ev.transform); closeCtx(); });
+  const zoom = trackMouseGesture(d3.zoom(), "zoom").scaleExtent([0.06, 4]).on("zoom", ev => {
+    if (signal.aborted) return;
+    root.attr("transform", ev.transform);
+    closeCtx();
+  });
   svg.call(zoom);
 
   /* ------------------------------- RENDER ---------------------------------- */
@@ -1435,8 +1491,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
 
   function collapseAllGroups() { GROUPS.forEach(g => collapsed.add(g)); render({ fit: true }); }
   function expandAllGroups() { collapsed.clear(); render({ fit: true }); }
-  d3.select("#btn-collapse").on("click", collapseAllGroups);
-  d3.select("#btn-expand").on("click", expandAllGroups);
+  bindControl("#btn-collapse", "click", collapseAllGroups);
+  bindControl("#btn-expand", "click", expandAllGroups);
 
   /* Grouping-dimension toggle: group (gethomepage) ⇄ node (physical Talos node).
      The cluster labels change meaning, so per-label state (collapse set, pinned
@@ -1463,10 +1519,10 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     render({ fit: true });
     toast(`clustering by <b>${mode === "node" ? "physical node" : "group"}</b>`);
   }
-  d3.select("#seg-group").on("click", () => setGroupingMode("group"));
-  d3.select("#seg-node").on("click", () => setGroupingMode("node"));
-  d3.select("#btn-reset").on("click", () => zoomToFit(500));
-  d3.select("#chk-clean").on("change", function () { document.body.classList.toggle("clean", this.checked); });
+  bindControl("#seg-group", "click", () => setGroupingMode("group"));
+  bindControl("#seg-node", "click", () => setGroupingMode("node"));
+  bindControl("#btn-reset", "click", () => zoomToFit(500));
+  bindControl("#chk-clean", "change", function () { document.body.classList.toggle("clean", this.checked); });
 
   /* absorb toggle drives all satellite kinds (db + repo + vol when the graph
      carries volumes); the split-button menus can drive one each. Volumes boot
@@ -1487,7 +1543,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     syncAbsorbCheckbox();
     render({ fit: true });
   }
-  d3.select("#chk-absorb").on("change", function () {
+  bindControl("#chk-absorb", "change", function () {
     absorbDb = absorbRepo = absorbVol = absorbZone = this.checked;
     absorbXorDb.clear();
     absorbXorRepo.clear();
@@ -1500,7 +1556,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   syncAbsorbCheckbox();   // volumes boot absorbed → reflect the mixed state
 
   /* ----------------------- MANUAL DRAG + RESET LAYOUT ----------------------- */
-  const nodeDrag = d3.drag()
+  const nodeDrag = trackMouseGesture(d3.drag(), "drag")
     .on("start", function () {
       closeCtx();
       tooltip.classed("show", false);
@@ -1513,7 +1569,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       gLinks.selectAll("path.link").attr("d", edgePath);
     });
 
-  const clusterDrag = d3.drag()
+  const clusterDrag = trackMouseGesture(d3.drag(), "drag")
     .on("start", function () { closeCtx(); tooltip.classed("show", false); })
     .on("drag", function (ev, d) {
       const dx = ev.x - d.x, dyv = ev.y - d.y;
@@ -1529,7 +1585,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     });
 
   function resetLayout() { manualPos.clear(); manualGroupPos.clear(); render({ fit: true }); }
-  d3.select("#btn-reset-layout").on("click", resetLayout);
+  bindControl("#btn-reset-layout", "click", resetLayout);
 
   function togglePin(d) {
     if (manualPos.has(d.id)) { manualPos.delete(d.id); render({ fit: false }); }
@@ -1618,6 +1674,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
         `<span class="swatch" style="background-image:repeating-linear-gradient(90deg,${color} 0 4px,transparent 4px 7px)"></span>` +
         label;
       host.appendChild(l);
+      injectedElements.add(l);
     };
     /* owns-volume toggle (TALOS-gsgh.29) — only when the graph carries Volume
        nodes; starts CHECKED (volumes default to chips, so the toggle only
@@ -1630,6 +1687,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
         `<input type="checkbox" data-edge="owns-volume" checked />` +
         `<span class="swatch sw-ownsvol"></span>owns-volume`;
       host.appendChild(l);
+      injectedElements.add(l);
     }
     /* ingress toggle (TALOS-gsgh) — only when the graph carries Zone nodes; starts
        CHECKED (ingress edges draw for released / standalone zones). */
@@ -1641,6 +1699,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
         `<input type="checkbox" data-edge="ingress" checked />` +
         `<span class="swatch" style="background-image:repeating-linear-gradient(90deg,${EDGE_COLOR["ingress"]} 0 6px,transparent 6px 9px)"></span>ingress`;
       host.appendChild(l);
+      injectedElements.add(l);
     }
     mk("netpol", EDGE_COLOR["netpol"], "netpol (declared)");
     mk("talks-to", EDGE_COLOR["talks-to"], "talks-to (observed)");
@@ -1654,6 +1713,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
         `<input type="checkbox" id="chk-netdiff" />` +
         `<span class="swatch sw-netdiff"></span>netpol ⇄ observed diff`;
       host.appendChild(l);
+      injectedElements.add(l);
       l.querySelector("input").addEventListener("change", function () { setNetdiff(this.checked); });
     }
     /* the sg-flow / sg-dropped-pulse keyframes live in style.css; per-edge
@@ -1673,6 +1733,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     l.innerHTML = `<input type="checkbox" id="chk-hub" />` +
       `<span class="swatch" style="background:${KIND_COLOR.Repo}"></span>homelab hub`;
     host.appendChild(l);
+    injectedElements.add(l);
     l.querySelector("input").addEventListener("change", function () {
       if (this.checked) hidden.delete(HUB_ID); else hidden.add(HUB_ID);
       updateHiddenUI();
@@ -1717,6 +1778,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       sec.appendChild(row);
     });
     panel.appendChild(sec);
+    injectedElements.add(sec);
     sec.querySelectorAll('select[data-coalesce]').forEach(sel => {
       sel.addEventListener("change", function () {
         setCoalesce(this.getAttribute("data-coalesce"), this.value || null);
@@ -1729,7 +1791,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     gLinkLabels.selectAll("text.link-count").style("display", d => edgeOn[d.kind] ? null : "none");
     scheduleHashUpdate();      // edge toggles are part of the deep link
   }
-  d3.selectAll('#controls input[data-edge]').on("change", function () {
+  bindControl('#controls input[data-edge]', "change", function () {
     edgeOn[this.getAttribute("data-edge")] = this.checked;
     updateEdgeVisibility();
   });
@@ -1807,7 +1869,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     : d.disp === "vol" ? "Volume"
     : d.disp === "repo" ? "Repo" : null;
 
-  d3.select("#btn-view-menu").on("click", function (ev) {
+  bindControl("#btn-view-menu", "click", function (ev) {
     ev.stopPropagation();
     if (!ctxMenu.hidden) { closeCtx(); return; }
     openDropdown(this, buildViewMenu);
@@ -2083,11 +2145,11 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
         hiddenListEl.appendChild(row);
       });
   }
-  d3.select("#btn-show-all").on("click", showAllHidden);
+  bindControl("#btn-show-all", "click", showAllHidden);
 
-  svg.on("contextmenu", ev => { ev.preventDefault(); closeCtx(); });
-  window.addEventListener("click", closeCtx);
-  window.addEventListener("keydown", ev => { if (ev.key === "Escape") closeCtx(); });
+  svg.on("contextmenu.systemGraph", ev => { ev.preventDefault(); closeCtx(); });
+  listen(window, "click", closeCtx);
+  listen(window, "keydown", ev => { if (ev.key === "Escape") closeCtx(); });
 
   /* --------------------------------- TOOLTIP ------------------------------- */
   const tooltip = d3.select("#tooltip");
@@ -2170,7 +2232,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       modalOk.classList.toggle("danger", danger);
       modalOverlay.hidden = false;
       closeCtx();
-      setTimeout(() => { if (input) { modalInput.focus(); modalInput.select(); } else modalOk.focus(); }, 0);
+      delay(() => { if (input) { modalInput.focus(); modalInput.select(); } else modalOk.focus(); }, 0);
     });
   }
   function settleModal(val) {
@@ -2180,10 +2242,10 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     modalResolve = null;
     r(val);
   }
-  modalOk.addEventListener("click", ev => { ev.stopPropagation(); settleModal(modalInput.hidden ? true : modalInput.value); });
-  modalCancel.addEventListener("click", ev => { ev.stopPropagation(); settleModal(null); });
-  modalOverlay.addEventListener("click", ev => { if (ev.target === modalOverlay) settleModal(null); ev.stopPropagation(); });
-  modalOverlay.addEventListener("keydown", ev => {
+  listen(modalOk, "click", ev => { ev.stopPropagation(); settleModal(modalInput.hidden ? true : modalInput.value); });
+  listen(modalCancel, "click", ev => { ev.stopPropagation(); settleModal(null); });
+  listen(modalOverlay, "click", ev => { if (ev.target === modalOverlay) settleModal(null); ev.stopPropagation(); });
+  listen(modalOverlay, "keydown", ev => {
     if (ev.key === "Enter") { ev.preventDefault(); settleModal(modalInput.hidden ? true : modalInput.value); }
     else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); settleModal(null); }
   });
@@ -2192,12 +2254,13 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
 
   const toastsEl = document.getElementById("toasts");
   function toast(html) {
+    if (signal.aborted) return;
     const t = document.createElement("div");
     t.className = "toast";
     t.innerHTML = html;
     toastsEl.appendChild(t);
-    setTimeout(() => t.classList.add("gone"), 2300);
-    setTimeout(() => t.remove(), 2800);
+    delay(() => t.classList.add("gone"), 2300);
+    delay(() => t.remove(), 2800);
   }
 
   /* ----------------------------- SAVED VIEWS ------------------------------- */
@@ -2287,7 +2350,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     });
     if (keep && names.includes(keep)) viewSelect.value = keep;
   }
-  d3.select("#btn-view-save").on("click", async () => {
+  bindControl("#btn-view-save", "click", async () => {
     const name = await themedPrompt("save view as", viewSelect.value || "");
     if (!name || !name.trim()) return;
     const store = loadViewStore();
@@ -2297,15 +2360,15 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     refreshViewSelect(name.trim());
     toast(`view <b>${escHtml(name.trim())}</b> ${existed ? "updated" : "saved"}`);
   });
-  d3.select("#btn-view-load").on("click", () => {
+  bindControl("#btn-view-load", "click", () => {
     const s = loadViewStore()[viewSelect.value];
     if (s) { applyState(s); toast(`view <b>${escHtml(viewSelect.value)}</b> loaded`); }
   });
-  viewSelect.addEventListener("change", () => {
+  listen(viewSelect, "change", () => {
     const s = loadViewStore()[viewSelect.value];
     if (s) applyState(s);
   });
-  d3.select("#btn-view-del").on("click", async () => {
+  bindControl("#btn-view-del", "click", async () => {
     const store = loadViewStore();
     const name = viewSelect.value;
     if (!name || !(name in store)) return;
@@ -2357,16 +2420,16 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       searchResults.appendChild(row);
     });
   }
-  searchInput.addEventListener("input", () => { searchSel = 0; renderSearchResults(searchMatches(searchInput.value)); });
-  searchInput.addEventListener("keydown", ev => {
+  listen(searchInput, "input", () => { searchSel = 0; renderSearchResults(searchMatches(searchInput.value)); });
+  listen(searchInput, "keydown", ev => {
     const list = searchMatches(searchInput.value);
     if (ev.key === "ArrowDown") { ev.preventDefault(); searchSel = Math.min(searchSel + 1, list.length - 1); renderSearchResults(list); }
     else if (ev.key === "ArrowUp") { ev.preventDefault(); searchSel = Math.max(searchSel - 1, 0); renderSearchResults(list); }
     else if (ev.key === "Enter") { ev.preventDefault(); if (list[searchSel]) gotoNode(list[searchSel].id); }
     else if (ev.key === "Escape") { searchResults.hidden = true; searchInput.blur(); }
   });
-  searchInput.addEventListener("blur", () => setTimeout(() => { searchResults.hidden = true; }, 150));
-  searchInput.addEventListener("focus", () => { if (searchInput.value) renderSearchResults(searchMatches(searchInput.value)); });
+  listen(searchInput, "blur", () => delay(() => { searchResults.hidden = true; }, 150));
+  listen(searchInput, "focus", () => { if (searchInput.value) renderSearchResults(searchMatches(searchInput.value)); });
 
   function gotoNode(id) {
     searchResults.hidden = true;
@@ -2407,7 +2470,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       .call(zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(k));
     const tid = target.id;
     gNodes.selectAll("g.node").classed("search-hit", n => n.id === tid);
-    setTimeout(() => gNodes.selectAll("g.node").classed("search-hit", false), 2600);
+    delay(() => gNodes.selectAll("g.node").classed("search-hit", false), 2600);
   }
 
   /* ------------------------------- SUBTITLE -------------------------------- */
@@ -2438,7 +2501,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   })();
 
   /* ------------------------------- RESIZE ---------------------------------- */
-  window.addEventListener("resize", () => {
+  listen(window, "resize", () => {
     W = window.innerWidth; H = window.innerHeight;
     svg.attr("viewBox", [0, 0, W, H]);
     zoomToFit(300);
@@ -2469,7 +2532,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     fontCssPromise = (async () => {
       const link = document.querySelector('link[href*="fonts.googleapis.com/css2"]');
       if (!link) return "";
-      const css = await (await fetch(link.href)).text();
+      const css = await (await fetch(link.href, { signal })).text();
       const faces = css.match(/\/\* latin \*\/\s*@font-face\s*\{[^}]*\}/g)
         || css.match(/@font-face\s*\{[^}]*\}/g) || [];
       const out = [];
@@ -2477,7 +2540,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
         const url = (face.match(/url\((https:[^)]+)\)/) || [])[1];
         if (!url) continue;
         try {
-          const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+          const bytes = new Uint8Array(await (await fetch(url, { signal })).arrayBuffer());
           let bin = "";
           for (let i = 0; i < bytes.length; i += 0x8000)
             bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -2493,7 +2556,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   function iconToDataUri(href) {
     if (!iconDataUris.has(href)) {
       iconDataUris.set(href, (async () => {
-        const blob = await (await fetch(href)).blob();
+        const blob = await (await fetch(href, { signal })).blob();
         return await new Promise((res, rej) => {
           const fr = new FileReader();
           fr.onload = () => res(fr.result);
@@ -2618,13 +2681,19 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
 
   function downloadBlob(blob, name) {
+    if (signal.aborted) return;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    const url = a.href;
+    downloadUrls.add(url);
+    delay(() => {
+      URL.revokeObjectURL(url);
+      downloadUrls.delete(url);
+    }, 5000);
   }
   function exportStamp() {
     const d = new Date(), z = x => String(x).padStart(2, "0");
@@ -2634,10 +2703,12 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   async function exportSvg() {
     try {
       const { text } = await buildExportSvg();
+      if (signal.aborted) return;
       downloadBlob(new Blob([text], { type: "image/svg+xml;charset=utf-8" }),
         `system-graph-${exportStamp()}.svg`);
       toast("standalone <b>SVG</b> downloaded");
     } catch (e) {
+      if (signal.aborted) return;
       console.error("svg export failed:", e);
       toast("svg export <b>failed</b> — see console");
     }
@@ -2645,6 +2716,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   async function exportPng() {
     try {
       const { text, width, height } = await buildExportSvg();
+      if (signal.aborted) return;
       /* Reddit-friendly sizing: at least ~2400px wide for small layouts,
          capped at 4096px wide for sprawling ones (keeps files postable). */
       const scale = Math.min(4096 / width, Math.max(2, 2400 / width));
@@ -2656,6 +2728,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
           img.onerror = () => rej(new Error("svg rasterization failed"));
           img.src = url;
         });
+        if (signal.aborted) return;
         const canvas = document.createElement("canvas");
         canvas.width = Math.round(width * scale);
         canvas.height = Math.round(height * scale);
@@ -2668,12 +2741,13 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
         URL.revokeObjectURL(url);
       }
     } catch (e) {
+      if (signal.aborted) return;
       console.error("png export failed:", e);
       toast("png export <b>failed</b> — see console");
     }
   }
-  d3.select("#btn-export-svg").on("click", exportSvg);
-  d3.select("#btn-export-png").on("click", exportPng);
+  bindControl("#btn-export-svg", "click", exportSvg);
+  bindControl("#btn-export-png", "click", exportPng);
 
   /* --------------------- NODE-DETAILS SIDEBAR (TALOS-gsgh.19) ---------------
      Click a node → right rail with the node's COMPLETE facts: its own attrs by
@@ -2954,7 +3028,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   /* related-node rows: navigate/focus the node and reselect it in the sidebar;
      impact button enters blast-radius mode; clear restores the node view */
-  detailsBody.addEventListener("click", ev => {
+  listen(detailsBody, "click", ev => {
     const imp = ev.target.closest("[data-impact]");
     if (imp) {
       ev.stopPropagation();
@@ -2975,15 +3049,15 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     openDetails(id);
     gotoNode(id);
   });
-  document.getElementById("details-close").addEventListener("click", ev => {
+  listen(document.getElementById("details-close"), "click", ev => {
     ev.stopPropagation();
     closeDetails();
   });
-  detailsEl.addEventListener("click", ev => ev.stopPropagation());  // keep click-away out
+  listen(detailsEl, "click", ev => ev.stopPropagation());  // keep click-away out
   /* close on Escape — capture phase so an open ctx menu wins the first press
      (the bubble-phase listener closes it); the next Escape closes the rail.
      The modal swallows its own Escape. */
-  window.addEventListener("keydown", ev => {
+  listen(window, "keydown", ev => {
     if (ev.key !== "Escape") return;
     if (!modalOverlay.hidden || !ctxMenu.hidden || !ctxSub.hidden) return;
     if (!searchResults.hidden && document.activeElement === searchInput) return;
@@ -2992,7 +3066,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }, true);
   /* click-away: empty canvas / background closes it; clicks inside the details
      rail, controls, search, menus or modal keep it open (node clicks reopen). */
-  window.addEventListener("click", ev => {
+  listen(window, "click", ev => {
     if (detailsEl.hidden) return;
     if (ev.target.closest("#details, #controls, #search, #legend, #talkers, #tour, .ctx-menu, .modal-overlay, #view-tabs")) return;
     closeDetails();
@@ -3024,21 +3098,22 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     tooltip.classed("show", false);
     if (docs && !docsRequested) { docsRequested = true; loadSchema(); }
   }
-  tabGraph.addEventListener("click", ev => { ev.stopPropagation(); setActiveView("graph"); });
-  tabDocs.addEventListener("click", ev => { ev.stopPropagation(); setActiveView("docs"); });
+  listen(tabGraph, "click", ev => { ev.stopPropagation(); setActiveView("graph"); });
+  listen(tabDocs, "click", ev => { ev.stopPropagation(); setActiveView("docs"); });
 
   async function loadSchema() {
     docsContent.innerHTML = `<div class="docs-empty">loading schema…</div>`;
     try {
-      const r = await fetch(apiUrl("schema"), { headers: { Accept: "application/json" } });
+      const r = await fetch(apiUrl("schema"), { headers: { Accept: "application/json" }, signal });
       if (!r.ok) throw new Error("HTTP " + r.status);
       const schema = await r.json();
+      if (signal.aborted) return;
       if (!schema || (!Array.isArray(schema.annotations) && !Array.isArray(schema.sources)))
         throw new Error("malformed /api/schema payload");
       lastSchema = schema;
       renderSchema(schema);
     } catch (e) {
-      renderSchemaUnavailable(e);
+      if (!signal.aborted) renderSchemaUnavailable(e);
     }
   }
 
@@ -3128,15 +3203,16 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   function flashBtn(id, msg) {
     const b = document.getElementById(id);
-    if (!b) return;
+    if (signal.aborted || !b) return;
     const o = b.textContent; b.textContent = msg;
-    setTimeout(() => { b.textContent = o; }, 1500);
+    delay(() => { b.textContent = o; }, 1500);
   }
   function exportPromptCopy() {
     const txt = buildCoveragePrompt(lastSchema);
     (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject())
       .then(() => flashBtn("btn-export-prompt", "✓ copied"))
       .catch(() => { // fallback for non-secure contexts
+        if (signal.aborted) return;
         const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta);
         ta.select(); try { document.execCommand("copy"); flashBtn("btn-export-prompt", "✓ copied"); } catch {}
         document.body.removeChild(ta);
@@ -3150,8 +3226,8 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     URL.revokeObjectURL(a.href);
     flashBtn("btn-download-prompt", "✓ saved");
   }
-  document.getElementById("btn-export-prompt")?.addEventListener("click", exportPromptCopy);
-  document.getElementById("btn-download-prompt")?.addEventListener("click", exportPromptDownload);
+  listen(document.getElementById("btn-export-prompt"), "click", exportPromptCopy);
+  listen(document.getElementById("btn-download-prompt"), "click", exportPromptDownload);
 
   function renderSchema(schema) {
     const annos = Array.isArray(schema.annotations) ? schema.annotations : [];
@@ -3352,7 +3428,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     const c = document.getElementById("chk-incident");
     if (c) c.checked = incidentMode;
   }
-  d3.select("#chk-incident").on("change", function () {
+  bindControl("#chk-incident", "change", function () {
     incidentMode = this.checked;
     applyIncidentClasses();
     scheduleHashUpdate();
@@ -3386,10 +3462,12 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   async function pollStats() {
     try {
-      const r = await fetch(apiUrl("stats"), { headers: { Accept: "application/json" } });
+      const r = await fetch(apiUrl("stats"), { headers: { Accept: "application/json" }, signal });
+      if (signal.aborted) return;
       if (r.status === 404) { disableStats(); return; }      // endpoint not there: feature off
       if (!r.ok) throw new Error("HTTP " + r.status);
       const data = await r.json();
+      if (signal.aborted) return;
       if (!data || typeof data.nodes !== "object") throw new Error("malformed /api/stats payload");
       statsData = data;
       if (statsAvailable !== true) {
@@ -3415,7 +3493,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   function stopStatsPolling() {
     if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
   }
-  document.addEventListener("visibilitychange", () => {
+  listen(document, "visibilitychange", () => {
     if (document.hidden) stopStatsPolling(); else startStatsPolling();
   });
 
@@ -3550,9 +3628,9 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     } catch { return null; }
   }
   function scheduleHashUpdate() {
-    if (applyingHash) return;
-    clearTimeout(hashTimer);
-    hashTimer = setTimeout(() => {
+    if (signal.aborted || applyingHash) return;
+    cancelDelay(hashTimer);
+    hashTimer = delay(() => {
       try { history.replaceState(null, "", encodeHashState(currentHashState())); }
       catch { /* history API unavailable (sandboxed iframe) — deep links off */ }
     }, 200);
@@ -3567,17 +3645,18 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     }
     scheduleHashUpdate();
   }
-  window.addEventListener("hashchange", () => {
+  listen(window, "hashchange", () => {
     const s = decodeHashState(location.hash);
     if (s) applyHashState(s);
   });
-  d3.select("#btn-copy-link").on("click", async () => {
+  bindControl("#btn-copy-link", "click", async () => {
     const url = location.origin + location.pathname + location.search
       + encodeHashState(currentHashState());
     try {
       await navigator.clipboard.writeText(url);
       toast("deep link <b>copied</b> — selection + toggles travel with it");
     } catch {
+      if (signal.aborted) return;
       history.replaceState(null, "", encodeHashState(currentHashState()));
       toast("clipboard blocked — the <b>address bar</b> URL is the deep link");
     }
@@ -3673,6 +3752,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
         + `<input type="checkbox" id="chk-exposure" />`
         + `<span class="swatch sw-exposure"></span>exposure tiers</label>`;
       edgeSection.parentNode.insertBefore(sec, edgeSection.nextSibling);
+      injectedElements.add(sec);
       sec.querySelector("input").addEventListener("change", function () {
         setExposure(this.checked);
         toast(this.checked
@@ -3690,6 +3770,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
             `<div class="legend-row"><span class="exp-swatch exp-sw-${t}"></span>${t} `
             + `<span class="legend-note">${EXPOSURE_LABEL[t]}</span></div>`).join("");
       legend.appendChild(d);
+      injectedElements.add(d);
     }
   })();
 
@@ -3761,7 +3842,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
       const el = document.getElementById(id);
       const handle = el && el.querySelector(".drag-handle");
       if (!handle) return;
-      handle.addEventListener("pointerdown", ev => {
+      listen(handle, "pointerdown", ev => {
         ev.preventDefault();
         ev.stopPropagation();
         closeCtx();
@@ -3778,20 +3859,20 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
           savePanelStore();
           scheduleHashUpdate();     // panel spots travel with the deep link
         };
-        handle.addEventListener("pointermove", move);
-        handle.addEventListener("pointerup", up);
-        handle.addEventListener("pointercancel", up);
+        listen(handle, "pointermove", move);
+        listen(handle, "pointerup", up);
+        listen(handle, "pointercancel", up);
       });
-      handle.addEventListener("click", ev => ev.stopPropagation());
+      listen(handle, "click", ev => ev.stopPropagation());
     });
     const resetBtn = document.getElementById("btn-reset-panels");
-    if (resetBtn) resetBtn.addEventListener("click", ev => {
+    if (resetBtn) listen(resetBtn, "click", ev => {
       ev.stopPropagation();
       resetPanelPositions();
       scheduleHashUpdate();
     });
     applyPanelPositions(loadPanelStore());   // restore persisted spots
-    window.addEventListener("resize", () => { // re-clamp on viewport reshape
+    listen(window, "resize", () => { // re-clamp on viewport reshape
       panelPos.forEach((p, id) => placePanel(id, p.x, p.y));
     });
   })();
@@ -3882,9 +3963,9 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   function tourSchedule() {
     if (!tourState) return;
-    clearTimeout(tourState.timer);
+    cancelDelay(tourState.timer);
     if (!tourState.playing) return;
-    tourState.timer = setTimeout(() => {
+    tourState.timer = delay(() => {
       if (!tourState) return;
       if (tourState.i >= tourState.steps.length - 1) {
         tourState.playing = false;   // stop at the end — no surprise loop
@@ -3921,7 +4002,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   function exitTour() {
     if (!tourState) return;
-    clearTimeout(tourState.timer);
+    cancelDelay(tourState.timer);
     const before = tourState.before;
     tourState = null;
     tourEl.hidden = true;
@@ -3931,7 +4012,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   (function wireTour() {
     const on = (id, fn) => {
       const el = document.getElementById(id);
-      if (el) el.addEventListener("click", ev => { ev.stopPropagation(); fn(); });
+      if (el) listen(el, "click", ev => { ev.stopPropagation(); fn(); });
     };
     on("btn-tour", startTour);
     on("tour-exit", exitTour);
@@ -3972,8 +4053,9 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
     const c = logsCache.get(id);
     if (c && (c.loading || Date.now() - c.at < LOGS_TTL)) return;
     logsCache.set(id, { loading: true });
-    fetch(apiUrl("logs?node=" + encodeURIComponent(id)), { headers: { Accept: "application/json" } })
+    fetch(apiUrl("logs?node=" + encodeURIComponent(id)), { headers: { Accept: "application/json" }, signal })
       .then(r => {
+        if (signal.aborted) return null;
         if (r.status === 404) {      // endpoint not there: feature off for good
           logsAvailable = false;
           logsCache.clear();
@@ -3984,7 +4066,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
         return r.json();
       })
       .then(data => {
-        if (!data) return;
+        if (signal.aborted || !data) return;
         logsAvailable = true;
         logsCache.set(id, {
           at: Date.now(),
@@ -4027,7 +4109,7 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   }
   /* remember the expand state across the 20s stats re-render (toggle doesn't
      bubble — listen in capture phase) */
-  detailsBody.addEventListener("toggle", ev => {
+  listen(detailsBody, "toggle", ev => {
     const det = ev.target && ev.target.closest && ev.target.closest("details[data-logs]");
     if (!det) return;
     const id = det.getAttribute("data-logs");
@@ -4040,5 +4122,59 @@ export function runSystemGraph(options: SystemGraphRuntimeOptions): SystemGraphR
   else render({ fit: true });
   startStatsPolling();            // lazy live-status layer; 404 hides the feature
 
-  return { setCoalesce, setAbsorb, setEdge, setGroupingMode, toggleGroup };
+  function destroy() {
+    if (signal.aborted) return;
+    lifetime.abort();
+    stopStatsPolling();
+    for (const timer of timeouts) clearTimeout(timer);
+    timeouts.clear();
+    for (const url of downloadUrls) URL.revokeObjectURL(url);
+    downloadUrls.clear();
+    for (const selection of controlSelections) selection.on(".systemGraph", null);
+    controlSelections.length = 0;
+    for (const [namespace, view] of activeMouseGestures) {
+      d3.select(view).on("." + namespace, null);
+      d3.dragEnable(view);
+    }
+    activeMouseGestures.clear();
+    svg.interrupt().on(".zoom", null).on(".systemGraph", null);
+    root.selectAll("*").interrupt();
+    svg.property("__zoom", null).property("__zooming", null)
+      .attr("viewBox", initialViewBox).attr("style", initialSvgStyle);
+    root.remove();
+    defs.remove();
+    for (const element of injectedElements) element.remove();
+    injectedElements.clear();
+
+    settleModal(null);
+    closeCtx();
+    setActiveView("graph");
+    groupingMode = "group";
+    syncGroupingToggle();
+    detailsEl.hidden = true;
+    searchResults.hidden = true;
+    tourEl.hidden = true;
+    tourState = null;
+    hiddenSection.hidden = true;
+    for (const id of ["live-section", "talkers"]) {
+      const panel = document.getElementById(id);
+      if (panel) panel.hidden = true;
+    }
+    for (const element of [detailsBody, docsContent, searchResults, toastsEl, hiddenListEl,
+      document.getElementById("talkers-list")]) element?.replaceChildren();
+    for (const [input, checked, indeterminate] of initialCheckboxes) {
+      input.checked = checked;
+      input.indeterminate = indeterminate;
+    }
+    for (const mode of bodyModes) document.body.classList.toggle(mode, initialBodyModes.includes(mode));
+  }
+
+  return {
+    destroy,
+    setCoalesce: (...args) => { if (!signal.aborted) setCoalesce(...args); },
+    setAbsorb: (...args) => { if (!signal.aborted) setAbsorb(...args); },
+    setEdge: (...args) => { if (!signal.aborted) setEdge(...args); },
+    setGroupingMode: (...args) => { if (!signal.aborted) setGroupingMode(...args); },
+    toggleGroup: (...args) => { if (!signal.aborted) toggleGroup(...args); },
+  };
 }
