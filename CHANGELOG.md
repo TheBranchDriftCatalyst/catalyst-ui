@@ -3,7 +3,7 @@
 > **NEURAL INTERFACE ENGAGED** · Component library transmission log
 
 
-## 3.0.0
+## 3.0.1
 
 - Replace the `ForceGraph` export with `InteractiveGraph`. Pass the graph as
   `topology` and supply a graph configuration. Docker callers can use
@@ -16,6 +16,7 @@
   ```
 - Mermaid diagrams render through `InteractiveGraph`. The Mermaid component
   still accepts custom renderers.
+- Declare Terser explicitly for clean release builds.
 - Export the shared System Graph runtime and the canvas, tour, and node-card
   components used by the System Graph and portfolio applications.
 
