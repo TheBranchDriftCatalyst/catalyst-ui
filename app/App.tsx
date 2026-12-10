@@ -232,7 +232,7 @@ function KitchenSink() {
 
           {/* Main content area - adjusts for sidebar on desktop */}
           <main
-            className={`flex-1 transition duration-300 ${sectionTabs.length > 1 && sidebarOpen ? "md:ml-0" : ""}`}
+            className={`min-w-0 flex-1 transition duration-300 ${sectionTabs.length > 1 && sidebarOpen ? "md:ml-0" : ""}`}
           >
             <ScrollSnapContainer
               type="y"

@@ -218,7 +218,22 @@ export function StopOverview({
                   whiteSpace: "nowrap",
                 }}
               >
-                {s.title ?? s.ns ?? s.at}
+                <button
+                  type="button"
+                  aria-current={s.index === current ? "step" : undefined}
+                  onClick={event => {
+                    event.stopPropagation();
+                    onPick(s.index);
+                  }}
+                  style={{
+                    background: "transparent",
+                    border: 0,
+                    color: "inherit",
+                    textAlign: "left",
+                  }}
+                >
+                  {s.title ?? s.ns ?? s.at}
+                </button>
               </td>
               <td style={num}>{s.aside ? "—" : t.nodes}</td>
               <td style={num}>{s.aside ? "—" : t.drawn}</td>
