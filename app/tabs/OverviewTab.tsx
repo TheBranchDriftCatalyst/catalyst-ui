@@ -420,7 +420,7 @@ export function OverviewTab() {
                     <span>
                       <strong>
                         <EditableText id="forcegraph" namespace="OverviewTab">
-                          ForceGraph:
+                          InteractiveGraph:
                         </EditableText>
                       </strong>
                       <EditableText

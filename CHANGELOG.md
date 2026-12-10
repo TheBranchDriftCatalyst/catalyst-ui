@@ -3,6 +3,23 @@
 > **NEURAL INTERFACE ENGAGED** · Component library transmission log
 
 
+## 3.0.0
+
+- Replace the `ForceGraph` export with `InteractiveGraph`. Pass the graph as
+  `topology` and supply a graph configuration. Docker callers can use
+  `DockerGraphConfig` from the same entry point.
+
+  ```tsx
+  import { DockerGraphConfig, InteractiveGraph } from "@thebranchdriftcatalyst/catalyst-ui/components/InteractiveGraph";
+
+  <InteractiveGraph topology={data} config={DockerGraphConfig} storageKey="docker-graph" />;
+  ```
+- Mermaid diagrams render through `InteractiveGraph`. The Mermaid component
+  still accepts custom renderers.
+- Export the shared System Graph runtime and the canvas, tour, and node-card
+  components used by the System Graph and portfolio applications.
+
+
 ## [2.3.0](https://github.com/TheBranchDriftCatalyst/catalyst-ui/compare/v2.2.0...v2.3.0) (2026-07-23)
 
 

@@ -6,9 +6,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { InteractiveGraph } from "../InteractiveGraph";
 import { linkTopology } from "../../graph/topology";
-import type { ForceGraphProps } from "../ForceGraph/types";
+import type { ForceGraphProps } from "../InteractiveGraph/types";
 import { MermaidFlowChartGraphConfigurator, type ConfiguratorOptions } from "../../utils/mermaid";
-import type { GraphConfig } from "../ForceGraph/config/types";
+import type { GraphConfig } from "../InteractiveGraph/config/types";
 
 /**
  * Props for the MermaidFlowChartGraph component

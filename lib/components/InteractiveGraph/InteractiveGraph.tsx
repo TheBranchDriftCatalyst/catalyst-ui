@@ -1,15 +1,15 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import type { GraphData, NodeKind, EdgeKind } from "../ForceGraph/types";
+import type { GraphData, NodeKind, EdgeKind } from "./types";
 import { linkTopology, type GraphTopology } from "../../graph/topology";
-import Legend from "../ForceGraph/Legend";
-import NodeDetails from "../ForceGraph/NodeDetails";
-import ReactD3Graph from "../ForceGraph/ReactD3Graph";
-import GraphHeader from "../ForceGraph/GraphHeader";
-import GraphContentPanel from "../ForceGraph/GraphContentPanel";
-import { GraphProvider } from "../ForceGraph/context/GraphContext";
-import { useGraphState } from "../ForceGraph/hooks/useGraphState";
-import { useGraphFilters } from "../ForceGraph/hooks/useGraphFilters";
-import type { GraphConfig } from "../ForceGraph/config/types";
+import Legend from "./Legend";
+import NodeDetails from "./NodeDetails";
+import ReactD3Graph from "./ReactD3Graph";
+import GraphHeader from "./GraphHeader";
+import GraphContentPanel from "./GraphContentPanel";
+import { GraphProvider } from "./context/GraphContext";
+import { useGraphState } from "./hooks/useGraphState";
+import { useGraphFilters } from "./hooks/useGraphFilters";
+import type { GraphConfig } from "./config/types";
 
 // Inner component that uses the context
 const InteractiveGraphInner: React.FC<{
@@ -198,7 +198,7 @@ interface ConfiguredGraphProps {
 }
 
 /** Shared rendering surface for callers that already provide D3 node references. */
-export function ConfiguredGraph({ data, config, storageKey }: ConfiguredGraphProps) {
+function ConfiguredGraph({ data, config, storageKey }: ConfiguredGraphProps) {
   return (
     <GraphProvider key={storageKey} config={config} storageKey={storageKey}>
       <InteractiveGraphInner data={data} config={config} storageKey={storageKey} />

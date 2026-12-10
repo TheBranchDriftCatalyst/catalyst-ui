@@ -48,8 +48,8 @@ import type {
   GraphConfig,
   NodeTypeConfig,
   EdgeTypeConfig,
-} from "../../components/ForceGraph/config/types";
-import type { GraphData } from "../../components/ForceGraph/types";
+} from "../../components/InteractiveGraph/config/types";
+import type { GraphData } from "../../components/InteractiveGraph/types";
 import { linkTopology, type GraphTopology } from "../../graph/topology";
 import type { ParsedMermaid, NodeShape, EdgeType } from "./types";
 import { parseFlowchart } from "./flowchartParser";

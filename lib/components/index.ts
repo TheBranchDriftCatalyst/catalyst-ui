@@ -7,8 +7,7 @@ export * from "./Card";
 export * from "./CatalystHeader";
 export * from "./CodeBlock";
 export * from "./CodeFlipCard";
-export * from "./ForceGraph";
-export { InteractiveGraph, type InteractiveGraphProps } from "./InteractiveGraph";
+export * from "./InteractiveGraph";
 export { JsonTreeView } from "./JsonTreeView";
 export * from "./LocaleSwitcher";
 export * from "./LoggerControl";
@@ -23,7 +22,7 @@ export * from "./SimpleTable";
 export * from "./StatBar";
 export * from "./StatCard";
 // SystemGraph: re-export the component + engine, and alias the generic graph
-// type names (NodeKind/EdgeKind/GraphData) so they don't clash with ForceGraph's
+// type names (NodeKind/EdgeKind/GraphData) so they don't clash with InteractiveGraph's
 // same-named exports in this barrel. Direct imports from "./SystemGraph" keep
 // the unprefixed names.
 export { SystemGraph, createSystemGraphEngine, buildTemplate } from "./SystemGraph";

@@ -58,5 +58,5 @@ jobs:
 
             Install:
             ```bash
-            npm install catalyst-ui@${{ github.ref_name }}
+            npm install @thebranchdriftcatalyst/catalyst-ui@${{ github.ref_name }}
             ```

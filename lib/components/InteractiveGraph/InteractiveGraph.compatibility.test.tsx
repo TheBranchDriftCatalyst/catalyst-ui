@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { MermaidFlowChartGraph } from "../MermaidForceGraph";
-import { ForceGraph } from ".";
 
 const storageKey = "forcegraph-compatibility";
 const mermaidText = 'flowchart LR\nA[Source]\nB{Approval}\nA -->|"Approved"| B';
@@ -19,7 +18,6 @@ function renderGraph() {
       mermaidText={mermaidText}
       configuratorOptions={configuratorOptions}
       forceGraphProps={{ storageKey }}
-      renderGraph={props => <ForceGraph {...props} />}
     />
   );
 }

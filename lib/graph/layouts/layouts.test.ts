@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import * as legacy from "../../components/ForceGraph/utils/layouts";
+import * as renderer from "../../components/InteractiveGraph/utils/layouts";
 import { applyCommunityLayout } from "./community";
 import { applyDagreLayout } from "./dagre";
 import { applyELKLayout } from "./elk";
@@ -24,12 +24,12 @@ function graph() {
   return { nodes, edges };
 }
 
-it("preserves the legacy registry's five layout functions", () => {
-  expect(legacy.applyForceLayout).toBe(applyForceLayout);
-  expect(legacy.applyStructuredLayout).toBe(applyStructuredLayout);
-  expect(legacy.applyCommunityLayout).toBe(applyCommunityLayout);
-  expect(legacy.applyDagreLayout).toBe(applyDagreLayout);
-  expect(legacy.applyELKLayout).toBe(applyELKLayout);
+it("preserves the renderer registry's five layout functions", () => {
+  expect(renderer.applyForceLayout).toBe(applyForceLayout);
+  expect(renderer.applyStructuredLayout).toBe(applyStructuredLayout);
+  expect(renderer.applyCommunityLayout).toBe(applyCommunityLayout);
+  expect(renderer.applyDagreLayout).toBe(applyDagreLayout);
+  expect(renderer.applyELKLayout).toBe(applyELKLayout);
 });
 
 it("places distinct node kinds in columns and pins them", () => {

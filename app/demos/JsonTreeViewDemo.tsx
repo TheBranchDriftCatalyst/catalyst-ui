@@ -9,7 +9,7 @@ export function JsonTreeViewDemo() {
         version: "0.2.0",
         type: "library",
         features: {
-          components: ["ForceGraph", "CodeBlock", "JsonTreeView"],
+          components: ["InteractiveGraph", "CodeBlock", "JsonTreeView"],
           themes: [...THEME_NAMES],
           ui_primitives: ["button", "dialog", "tooltip", "dropdown-menu", "toast"],
         },
